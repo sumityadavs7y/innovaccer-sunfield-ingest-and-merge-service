@@ -10,7 +10,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import String, cast, select
 from sqlalchemy.orm import Session
 
 from sunfield.db import get_session
@@ -161,13 +161,17 @@ def search_members(
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> SearchOut:
+    # Filter, order and page in the database, so a search reads only one page of rows.
     query = select(GoldenMember).where(GoldenMember.tenant_id == tenant.id)
     if care_manager is not None:
         query = query.where(GoldenMember.care_manager == care_manager.strip())
-    members = sorted(session.scalars(query).all(), key=lambda m: m.golden_key)
     if open_gap is not None:
-        members = [m for m in members if open_gap in m.open_gaps]
-    page = members[offset : offset + limit]
+        # open_gaps is a JSON list stored as text. The gap code is a fixed GSD or CBP literal,
+        # so matching its quoted form is exact on both SQLite and PostgreSQL.
+        query = query.where(cast(GoldenMember.open_gaps, String).like(f'%"{open_gap}"%'))
+    page = list(
+        session.scalars(query.order_by(GoldenMember.golden_key).offset(offset).limit(limit)).all()
+    )
     keys = _source_keys(session, tenant.id, [m.id for m in page])
     return SearchOut(
         items=[_member_out(m, keys[m.id]) for m in page],
