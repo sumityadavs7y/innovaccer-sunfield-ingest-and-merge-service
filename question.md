@@ -1,25 +1,3 @@
-Build the Sunfield ingest-and-merge service
-Not started
-At a glance
-Ship a deployed, idempotent service that merges Sunfield exports into tenant-scoped golden records behind a clean API.
-
-What to hand in
-Deployed service URL
-Public repo with incremental pushes
-README: run steps, assumptions, cuts, data issues, architecture note
-AI-usage note in the README (≤150 words)
-Limits
-140 minutes
-Architecture note ≤300 words
-Backend only: a minimal admin view, no worklist UI
-Take a break between stages whenever you like — your test closes on Dec 27, 2026 · 12:48 PM (Asia/Calcutta time, GMT+5:30).
-
-Before you start
-2 hr 20 min on the stage clock, which starts when you select Start stage. It’s a guide — you can always submit what you have.
-Not the right moment? Take a break and come back — nothing starts until you select Start stage. Your test closes on Dec 27, 2026 · 12:48 PM.
-The 2 hr 20 min clock starts now.
-You can read the full brief before starting the clock.
-
 Full brief
 Every detail of this stage. “At a glance” is the short version.
 Build
