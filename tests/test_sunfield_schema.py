@@ -216,6 +216,7 @@ def test_dead_letter_position_is_unique_per_file():
             "source_file_id": source.id,
             "position": 7,
             "reason": "invalid_phone",
+            "content_hash": "d" * 64,
             "payload": None,
             "created_at": NOW,
         }

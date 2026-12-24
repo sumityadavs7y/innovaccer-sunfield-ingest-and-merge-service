@@ -45,9 +45,10 @@ def test_real_exports_load_with_the_expected_counts(session):
     result = ingest_directory(session, "sunfield", REAL_DATA)
 
     assert result.run.status == "succeeded"
-    assert result.run.members_seen == 107
-    assert result.run.claims_seen == 8
-    assert result.run.rejected == 5
+    assert result.run.observations_added == 107
+    assert result.run.claims_added == 8
+    assert result.run.dead_lettered == 5
+    assert result.run.duplicates_skipped == 0
     assert _count(session, MemberObservation) == 107
     assert _count(session, ClaimEvent) == 8
     assert _count(session, DeadLetter) == 5
@@ -76,7 +77,7 @@ def test_both_member_pages_and_the_claims_file_are_recorded(session):
     assert set(names) == {"members_page_1.json", "members_page_2.json", "recent_claims.json"}
     for report in result.files:
         assert (
-            report.accepted + report.rejected
+            report.accepted + report.rejected + report.duplicates
             == {
                 "members_page_1.json": 100,
                 "members_page_2.json": 12,
@@ -151,7 +152,7 @@ def test_a_file_without_a_data_list_fails_the_run(session, tmp_path):
     assert result.run.error_code == "file_structure_invalid"
 
 
-def test_a_repeated_claim_is_dead_lettered_not_stored_twice(session, tmp_path):
+def test_a_repeated_claim_within_one_file_is_a_duplicate_not_an_error(session, tmp_path):
     data = tmp_path / "claims"
     data.mkdir()
     row = {
@@ -165,10 +166,10 @@ def test_a_repeated_claim_is_dead_lettered_not_stored_twice(session, tmp_path):
 
     result = ingest_directory(session, "sunfield", data)
 
-    assert result.run.claims_seen == 1
+    assert result.run.claims_added == 1
+    assert result.run.duplicates_skipped == 1
     assert _count(session, ClaimEvent) == 1
-    reasons = [letter.reason for letter in session.scalars(select(DeadLetter))]
-    assert reasons == ["duplicate_claim"]
+    assert _count(session, DeadLetter) == 0
 
 
 def test_one_tenant_never_sees_another_tenants_rows(session):

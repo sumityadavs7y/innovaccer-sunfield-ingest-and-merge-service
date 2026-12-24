@@ -1,14 +1,23 @@
 import json
+import shutil
 from pathlib import Path
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.db import get_engine
 from sunfield.identity import resolve_identities
 from sunfield.ingest import ingest_directory
-from sunfield.models import GoldenMember, IdentityLink, Tenant
+from sunfield.models import (
+    ClaimEvent,
+    DeadLetter,
+    GoldenMember,
+    IdentityLink,
+    IngestRun,
+    MemberObservation,
+    Tenant,
+)
 
 ROOT = Path(__file__).resolve().parent.parent
 REAL_DATA = ROOT / "data"
@@ -143,3 +152,73 @@ def test_resolving_identities_after_a_merge_is_a_no_op(session, tmp_path):
     assert report.golden_created == 0
     assert report.golden_updated == 0
     assert session.scalar(select(IdentityLink.id).where(IdentityLink.tenant_id == tenant.id))
+
+
+def _counts(session: Session) -> tuple[int, ...]:
+    tables = (MemberObservation, ClaimEvent, DeadLetter, GoldenMember)
+    return tuple(session.scalar(select(func.count()).select_from(t)) for t in tables)
+
+
+def test_a_renamed_copy_of_the_same_bytes_is_skipped(session, tmp_path):
+    data = tmp_path / "exports"
+    shutil.copytree(REAL_DATA, data)
+    ingest_directory(session, "sunfield", data)
+    before = _counts(session)
+
+    shutil.copy(data / "members_page_1.json", data / "members_page_1_copy.json")
+    result = ingest_directory(session, "sunfield", data)
+
+    assert _counts(session) == before
+    copy = [f for f in result.files if f.name == "members_page_1_copy.json"][0]
+    assert copy.skipped_unchanged is True
+
+
+def test_a_reformatted_copy_adds_no_rows_and_is_counted_as_duplicates(session, tmp_path):
+    data = tmp_path / "exports"
+    shutil.copytree(REAL_DATA, data)
+    ingest_directory(session, "sunfield", data)
+    before = _counts(session)
+
+    for name in ("members_page_1.json", "members_page_2.json", "recent_claims.json"):
+        document = json.loads((data / name).read_text())
+        (data / name).write_text(json.dumps(document, indent=4))
+    result = ingest_directory(session, "sunfield", data)
+
+    assert _counts(session) == before
+    assert result.run.files_loaded == 3  # new bytes, so each file is recorded
+    assert result.run.observations_added == 0
+    assert result.run.claims_added == 0
+    assert result.run.dead_lettered == 0
+    assert result.run.duplicates_skipped == 112 + 8
+    assert result.run.golden_created == 0
+    assert result.run.golden_updated == 0
+
+
+def test_each_run_is_recorded_and_a_replay_reports_no_changes(session):
+    first = ingest_directory(session, "sunfield", REAL_DATA)
+    second = ingest_directory(session, "sunfield", REAL_DATA)
+
+    assert first.run.id != second.run.id
+    assert first.run.observations_added == 107
+    assert second.run.status == "succeeded"
+    assert second.run.files_loaded == 0
+    assert second.run.files_skipped == 3
+    assert second.run.observations_added == 0
+    assert second.run.claims_added == 0
+    assert second.run.dead_lettered == 0
+    assert second.run.golden_created == 0
+    assert second.run.golden_updated == 0
+    assert session.scalar(select(func.count()).select_from(IngestRun)) == 2
+
+
+def test_an_unexpected_error_fails_the_run_and_keeps_nothing(session, monkeypatch):
+    def explode(*args, **kwargs):
+        raise RuntimeError("row value 'SYN-M-579712' must never reach the log")
+
+    monkeypatch.setattr("sunfield.ingest.resolve_identities", explode)
+
+    result = ingest_directory(session, "sunfield", REAL_DATA)
+
+    assert result.run.status == "failed"
+    assert result.run.error_code == "internal_error"
+    assert _counts(session) == (0, 0, 0, 0)

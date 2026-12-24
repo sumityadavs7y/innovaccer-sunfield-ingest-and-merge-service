@@ -34,9 +34,15 @@ class IngestRun(Base):
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)  # sanitized, no PHI
-    members_seen: Mapped[int] = mapped_column(Integer, default=0)
-    claims_seen: Mapped[int] = mapped_column(Integer, default=0)
-    rejected: Mapped[int] = mapped_column(Integer, default=0)
+    # What this run changed. A replay of unchanged input leaves every count at zero.
+    files_loaded: Mapped[int] = mapped_column(Integer, default=0)
+    files_skipped: Mapped[int] = mapped_column(Integer, default=0)
+    observations_added: Mapped[int] = mapped_column(Integer, default=0)
+    claims_added: Mapped[int] = mapped_column(Integer, default=0)
+    dead_lettered: Mapped[int] = mapped_column(Integer, default=0)
+    duplicates_skipped: Mapped[int] = mapped_column(Integer, default=0)
+    golden_created: Mapped[int] = mapped_column(Integer, default=0)
+    golden_updated: Mapped[int] = mapped_column(Integer, default=0)
 
 
 class SourceFile(Base):
@@ -60,6 +66,9 @@ class MemberObservation(Base):
     __tablename__ = "member_observations"
     __table_args__ = (
         UniqueConstraint("source_file_id", "position", name="uq_member_observation_position"),
+        UniqueConstraint(
+            "tenant_id", "snapshot_date", "content_hash", name="uq_member_observation_content"
+        ),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -148,6 +157,7 @@ class DeadLetter(Base):
     __tablename__ = "dead_letters"
     __table_args__ = (
         UniqueConstraint("source_file_id", "position", name="uq_dead_letter_position"),
+        UniqueConstraint("tenant_id", "content_hash", name="uq_dead_letter_content"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -155,5 +165,6 @@ class DeadLetter(Base):
     source_file_id: Mapped[int] = mapped_column(ForeignKey("source_files.id"))
     position: Mapped[int] = mapped_column(Integer)
     reason: Mapped[str] = mapped_column(String(64))
+    content_hash: Mapped[str] = mapped_column(String(64))
     payload: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
