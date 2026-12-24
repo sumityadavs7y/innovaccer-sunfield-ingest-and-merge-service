@@ -1,94 +1,129 @@
-# hello-fastapi
+# Sunfield ingest-and-merge service
 
-A small FastAPI service backed by PostgreSQL, built to production standards:
-migrations, health and readiness probes, a non-root container, CI with a
-PostgreSQL service, and automatic deployment on every push to `main`.
+Loads synthetic member and claims exports into tenant-scoped golden member records, and serves
+a lookup, search and worklist API for care managers. Built with FastAPI, SQLAlchemy and
+PostgreSQL 16, run with Docker Compose.
+
+## Status
+
+- Working: ingest with dedupe and replay safety, identity resolution, merge by event time,
+  claim gap closures, eligibility, priority worklist, the API, structured logs, the admin
+  status page, the dead-letter list, a merge audit trail, and `/metrics`.
+- Deployed to the EC2 host on every push to `main`. The service is on port 80 (HTTP, which
+  redirects to HTTPS) and port 443 (HTTPS, self-signed). Each deploy loads the export files.
+- The live API refuses every call with 401 until the `API_TOKENS` GitHub secret is set.
 
 ## Endpoints
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/` | Hello world |
-| GET | `/health` | Liveness: the process is up (no database call) |
+| POST | `/v1/members/lookup` | One member. JSON body `{"member_id": "SYN-M-..."}`; 404 if unknown |
+| GET | `/v1/members` | Search. Optional `care_manager`, `open_gap` (GSD or CBP), `limit` (1 to 200), `offset` |
+| GET | `/v1/worklist?care_manager=` | Ranked outreach list for one care manager (required) |
+| GET | `/admin` | Counts, dead letters by reason and recent ingest runs, as HTML |
+| GET | `/admin/status` | The same data as JSON |
+| GET | `/admin/audit?limit=` | Recent golden member changes: field and fingerprints, never values |
+| GET | `/admin/dead-letters?limit=` | Rejected rows for review: reason, position and file. No payloads |
+| GET | `/metrics` | Prometheus text: request counts by route template, and tenant gauges. Counts only |
+| GET | `/health` | Liveness: the process is up |
 | GET | `/ready` | Readiness: the database answers (503 if not) |
-| POST | `/greetings` | Store a name. Body: `{"name": "Ada"}` |
-| GET | `/greetings?limit=20` | Latest greetings, newest first (limit 1 to 100) |
-| GET | `/docs` | Swagger UI (disabled when `APP_ENV=production`) |
+
+Calls to `/v1/*` need `Authorization: Bearer <token>`. A missing or wrong token gets 401.
+Every valid token reads the default tenant (`TENANT_ID`). A caller cannot choose a tenant.
+
+Member IDs are never put in URL paths, so they stay out of access logs.
+
+A phone number is returned only when the member is eligible for outreach.
+
+The `/admin` pages, `/admin/*` JSON endpoints and `/metrics` need no token, because they show
+counts only. See Security.
 
 ## Run locally with Docker
 
 ```bash
-cp .env.example .env          # then edit DB_PASSWORD
-docker compose up --build
-curl http://localhost/
+cp .env.example .env
 ```
 
-## Run locally without Docker
+Then edit `.env`:
+
+- `DB_PASSWORD`: any value.
+- `LOCAL_API_TOKEN`: any long random string. Add this line yourself, because `.env.example`
+  does not have it. The dev file turns it into the API token for local calls.
+- `API_TOKENS` is not needed locally. The dev file sets it from `LOCAL_API_TOKEN`.
+
+Start the stack with the dev file, which reloads the app when a file changes:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
+```
+
+Load the exports once. The job runs migrations, then ingests the files in `data/`:
+
+```bash
+docker compose --profile ingest run --rm --build ingest
+```
+
+It prints one JSON line with counts and status. A second run changes nothing, because files
+and rows that are already loaded are skipped.
+
+Check the service. The certificate is self-signed, so `-k` skips its check:
+
+```bash
+TOKEN=$(grep '^LOCAL_API_TOKEN=' .env | cut -d= -f2-)
+curl -k -H "Authorization: Bearer $TOKEN" "https://localhost/v1/members?limit=5"
+curl -k -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"member_id": "SYN-M-645076"}' "https://localhost/v1/members/lookup"
+curl -k -H "Authorization: Bearer $TOKEN" "https://localhost/v1/worklist?care_manager=Chandra%20P."
+```
+
+Admin pages: https://localhost/admin (accept the self-signed certificate warning).
+
+To run the production setup locally, use the base file alone with `docker compose up -d --build`.
+It needs `certs/server.crt` and `certs/server.key` in the repo folder. Create them with the
+command under HTTPS below, using `localhost` as the name.
+
+## Run without Docker
 
 Requires Python 3.12 and a PostgreSQL database.
 
 ```bash
 python3.12 -m venv .venv && . .venv/bin/activate
 pip install -r requirements-dev.txt
-cp .env.example .env
+export DATABASE_URL=postgresql+psycopg://hello:hello@localhost:5432/hello
+export API_TOKENS='["local-dev-token-0123456789abcdef"]'
 alembic upgrade head
-uvicorn app.main:app --reload
+python -m sunfield ingest
+uvicorn sunfield.app:app --reload
 ```
-
-## Tests and lint
-
-```bash
-ruff check . && ruff format --check .
-pytest -q
-```
-
-Tests run against PostgreSQL in CI. To run them against your own database:
-
-```bash
-TEST_DATABASE_URL=postgresql+psycopg://hello:hello@localhost:5432/hello_test pytest -q
-```
-
-Without `TEST_DATABASE_URL`, tests use a local SQLite file (`test.db`). That is fine for
-quick checks, but CI is the source of truth because production uses PostgreSQL.
 
 ## Configuration
 
-All configuration comes from environment variables (see `.env.example`):
-
 | Variable | Default | Notes |
 |---|---|---|
-| `APP_ENV` | `development` | `development`, `test` or `production` |
-| `DATABASE_URL` | local Postgres | SQLAlchemy URL |
-| `LOG_LEVEL` | `INFO` | |
-| `RUN_MIGRATIONS` | `true` | Set `false` to skip migrations on start |
+| `DATABASE_URL` | none | SQLAlchemy URL. Compose builds it from `DB_*` |
+| `TENANT_ID` | `sunfield` | The one tenant this deployment serves |
+| `DATA_DIR` | `data` | Folder of export files for ingest |
+| `API_TOKENS` | `[]` | JSON list of bearer tokens. Empty means no one can call the API |
+| `APP_ENV` | `development` | `production` turns off `/docs` |
+| `RUN_MIGRATIONS` | `true` | The container runs `alembic upgrade head` before it serves |
+| `FORWARDED_ALLOW_IPS` | `127.0.0.1` | Compose sets `*` so nginx's forwarded headers are trusted |
+| `DB_NAME`, `DB_USER`, `DB_PASSWORD` | `hello` | Used by Compose for the PostgreSQL container |
+| `LOCAL_API_TOKEN` | none | Local dev only, read by `docker-compose.dev.yml` |
 
-Secrets are never committed. Production values are written on the server during deploy.
+Secrets stay in `.env` (git-ignored) or the server's environment. Nothing secret is committed.
 
-## Database migrations
+## Deploy to EC2
 
-Schema changes go through Alembic only. The app never calls `create_all` in production.
+`.github/workflows/ci-deploy.yml` runs on every push and pull request:
 
-```bash
-alembic revision -m "describe the change"   # then edit the new file
-alembic upgrade head
-```
+1. **Lint and test** against a PostgreSQL service container.
+2. **Build** the image, so a broken Dockerfile fails before deploy.
+3. **Deploy** on pushes to `main` only. The job copies the repo to the server, writes the
+   server's `.env`, makes the HTTPS certificate if it is missing, runs
+   `docker compose up -d --build --remove-orphans`, and waits for `/health` and `/ready`.
+   It then checks HTTPS and runs the ingest job. Deploys are queued, never cancelled midway.
 
-The container runs `alembic upgrade head` before it starts serving, so a schema change
-ships with the code that needs it. If a migration fails, the container exits and restarts
-instead of serving against a half-migrated database.
-
-## CI/CD
-
-`.github/workflows/ci-deploy.yml`:
-
-1. **Lint and test** on every push and pull request. Tests run against a PostgreSQL service container.
-2. **Build** the Docker image to catch Dockerfile breakage before deploy.
-3. **Deploy** on pushes to `main` only. The job SSHes to the EC2 host, syncs the repo,
-   runs `docker compose up -d --build`, and waits for `/health` and `/ready` to pass.
-
-Deploys to `main` are queued, never cancelled midway, so a deploy cannot be left half-applied.
-
-### Required GitHub configuration
+### GitHub configuration
 
 Create an environment named `production`, then add:
 
@@ -98,27 +133,206 @@ Create an environment named `production`, then add:
 | Secret | `EC2_USER` | SSH user, for example `ubuntu` |
 | Secret | `EC2_SSH_PRIVATE_KEY` | Full PEM contents of a deploy key |
 | Secret | `DB_PASSWORD` | Strong PostgreSQL password |
+| Secret | `API_TOKENS` | JSON list of bearer tokens, for example `["<long random token>"]` |
 | Variable | `EC2_APP_DIR` | Optional, defaults to `/opt/hello` |
 | Variable | `DB_NAME` | Optional, defaults to `hello` |
 | Variable | `DB_USER` | Optional, defaults to `hello` |
 
-The server needs Docker with the Compose plugin, and an SSH login for the deploy user.
+The server needs Docker with the Compose plugin and an SSH login for the deploy user. The EC2
+security group must allow inbound ports 80 and 443.
 
-## Security notes
+## HTTPS
+
+nginx serves HTTPS on port 443 with a self-signed certificate. Port 80 keeps `/health` for the
+deploy check and redirects everything else to HTTPS.
+
+- The deploy creates the certificate on the server in `certs/`, only if it does not exist.
+  It is for the server's IP or DNS name, valid for 825 days.
+- The key stays out of git (`certs/` is ignored) and out of the Docker image.
+- To replace it, delete `certs/` on the server and redeploy, or put a trusted certificate there.
+- Clients must skip the certificate check (`curl -k`). In Postman, turn off SSL certificate
+  verification. Browsers show a warning that has to be accepted.
+
+To make a certificate by hand:
+
+```bash
+mkdir -p certs && openssl req -x509 -newkey rsa:2048 -nodes -days 825 \
+  -keyout certs/server.key -out certs/server.crt \
+  -subj "/CN=localhost" -addext "subjectAltName=DNS:localhost,IP:127.0.0.1"
+chmod 600 certs/server.key
+```
+
+## Logs and monitoring
+
+- **Logs** are one JSON object per line on stdout. Each request logs its method, route
+  template, status and duration. Ingest logs its run ID and counts. The query string, body,
+  headers and token are never logged. Only allowlisted fields are written, and text that
+  looks like a member ID or phone number is dropped. Uvicorn's raw-URL access log is off.
+- **`/metrics`** gives request counts by route template and status, plus gauges for golden
+  members, eligible members, dead letters and whether the latest ingest failed. Request counts
+  are kept in one process, so run one worker per container. They reset when the container
+  restarts.
+
+## Merge audit trail and dead letters
+
+- **Audit trail:** every new golden member and every changed field writes a `merge_audit` row.
+  It records the field, the snapshot it came from, and a SHA-256 fingerprint of the value
+  before and after. No values are stored. `/admin/audit` lists the recent rows.
+- **Dead letters:** rejected rows are stored with their reason and payload. `/admin/dead-letters`
+  lists them without payloads, for review.
+
+## Migrations
+
+Schema changes go through Alembic only. The container runs `alembic upgrade head` before it
+serves, so a schema change ships with the code that needs it. A failed migration stops the
+container instead of serving against a half-migrated database.
+
+| Revision | Change |
+|---|---|
+| 0001 | Creates `greetings`, left by the old hello app |
+| 0002 | Sunfield schema |
+| 0003 | Identity link rule |
+| 0004 | Idempotent ingest: unique constraints and run counters |
+| 0005 | Gap closures |
+| 0006 | Outreach eligibility |
+| 0007 | Drops `greetings`. Its downgrade recreates the table |
+| 0008 | Merge audit trail |
+
+The audit trail starts with 0008. Members loaded before it have no creation entries, and only
+later changes are recorded.
+
+## Security
 
 - The container runs as an unprivileged user.
-- Only nginx is published to the host. The app and database are on an internal network.
-- `/docs` is off in production, and the 404 page is the default.
-- Logs go to stdout with no request bodies, so no personal data is logged.
+- Only nginx is published to the host, on ports 80 and 443. The service and the database are
+  on an internal network.
+- The `/admin` pages, `/admin/*` JSON endpoints and `/metrics` need no token. They show counts,
+  reason codes and fingerprints only, but anyone who can reach the server can read them.
+- `/docs` is off, and the 404 page is the default.
 - Compose caps each container's log file size.
-- Port 80 serves HTTP. Add TLS at the load balancer or certificate step before real traffic.
+
+## Tests
+
+```bash
+ruff check . && ruff format --check .
+pytest -q
+```
+
+Without `TEST_DATABASE_URL`, tests run on a local SQLite file. To run on PostgreSQL:
+
+```bash
+TEST_DATABASE_URL=postgresql+psycopg://hello:hello@localhost:55432/hello_test pytest -q
+```
+
+200 tests pass on SQLite and on PostgreSQL 16. The tenant isolation tests load a second
+tenant and check every endpoint, admin page and metric.
+
+## How the data is handled
+
+- **Files are identified by SHA-256 of their bytes.** Unchanged files are skipped on reruns.
+- **Rows are identified by content hash.** An observation is unique per tenant, snapshot and
+  content, so a replayed page adds nothing.
+- **Merge by event time.** For each member, the newest snapshot supplies the ordinary fields.
+  Contact fields come from the latest contact time. Revoked consent and a reported death are
+  sticky: once set, a later export cannot clear them.
+- **Identity** links each source member ID to a golden key derived from the tenant and that
+  ID. Two people with the same name stay separate.
+- **Claims** close a gap only if the claim is GSD or CBP and its service date is after the
+  member's snapshot. The earliest qualifying claim is stored.
+- **Eligibility**: alive, consent granted, and a valid phone that no other member in the
+  tenant shares.
+- **Priority**: higher risk tier first, then more open gaps, then never-contacted or oldest
+  contact, then the golden key as a stable tie-break.
+
+## Data issues found in the export
+
+- **5 members have invalid phone numbers** and are dead-lettered with reason `invalid_phone`,
+  so they are not in the golden set. The admin page shows the count.
+- **3 members have a reported death date.** They are never eligible for outreach.
+- **Consent is not yet known for many members.** Unknown consent is treated as not eligible.
+  Revoked consent is kept as revoked.
+- **Phones are shared.** 72 of the 107 accepted members share one of 32 phone numbers. Each
+  is blocked from outreach as `phone_shared_needs_review` until someone confirms the number.
+- **Four claims close open gaps**, which reduces the open gap count for accepted members from
+  155 to 151.
+
+## Assumptions
+
+- **One tenant per deployment.** The tenant comes from config, never from the caller.
+- **The API token scheme is our design.** The brief does not specify caller authentication.
+  Any valid token reads the default tenant.
+- **Risk tier 4 is the highest.** This is assumed and needs confirming. It sets priority order.
+- **A shared phone blocks outreach** rather than only raising a flag.
+- **Revoked consent and death are sticky** across later exports.
+- **Claims close a gap only after the snapshot** and only for GSD or CBP.
+- **Data comes from files, not the live vendor API.** The vendor's `POST /v1/outcomes` is not
+  implemented in the export, so outcomes are not ingested. A `wrong_number` outcome would need
+  its own rule, which is not decided.
+- **The admin pages and `/metrics` are public.** Browsers cannot send the API token. They show
+  counts only, but they should sit behind the network boundary.
+
+## Cuts
+
+- No Kubernetes manifest. The brief only welcomes one, and Compose covers the local stack.
+- No trusted certificate. HTTPS uses a self-signed certificate until a domain is set up.
+- Dead-letter review is a read-only list. Marking rows as reviewed would need write access,
+  which the admin page does not have. Bad rows cannot be fixed and re-ingested from the API.
+- No live vendor API client, and no ingest trigger endpoint. Ingest runs from the command line
+  and on each deploy.
+- No queue or batch loader. The current design loads files directly.
+- No rate limiting, and no backups of the PostgreSQL volume.
+
+## Architecture note: 5M records per tenant
+
+Today one process reads whole files, keeps seen hashes in memory, and resolves identities
+across the tenant in one transaction. That fits `data/`, not 5M records.
+
+**Streaming in bounded memory.** Each export page becomes one job on a durable queue (SQS, or
+a PostgreSQL table with row locks). A worker parses the page incrementally, so only one batch
+of about 1,000 rows is in memory. Each batch is validated, inserted with `ON CONFLICT DO
+NOTHING` on the content-hash constraints, and committed. Dedupe then rests on the database,
+not on a set in memory, so a replayed batch adds nothing and memory stays flat whatever the
+file size.
+
+**Backpressure.** Workers take a job only with spare capacity. Vendor fetches stay under 5
+requests per second, and a 429 with `Retry-After` pauses the consumer. Past a queue-depth limit,
+ingest pauses and `/admin` reports degraded.
+
+**Identity and merge in chunks.** Identity resolution works on one slice of golden keys at a
+time, not every observation for the tenant. Each slice commits separately, so a crash replays
+one slice.
+
+**Reads and partitions.** Lookup uses the golden key and member ID indexes. Worklist and search
+need a partial index on eligible members with open gaps. Observations and claims are partitioned
+by tenant.
+
+**What PostgreSQL gives up.** One primary takes all writes, so write throughput grows with
+bigger hardware or more partitions, not by adding nodes. Ad hoc analytics across tenants are
+slower than in a warehouse. Writes to one member must be serialised, which limits parallelism per
+member. In return we get transactions, unique constraints that make
+replay safe, and one store to run.
+
+Not built yet: the queue, batched writes, chunked identity and partitions. The current code is
+tested only at the size of the export in `data/`.
+
+## AI usage
+
+**Tools:** Claude Code, using Claude models. Claude wrote the code, the tests, the deploy
+configuration and this README, working from the brief and the stage plan.
+
+**What I did myself:** planned the 18 stages and made every scope and design decision: tenancy,
+token access, shared-phone blocking, the risk-tier direction, the deploy host, HTTPS and the
+stretch items. I tested the running service and reported the failures that led to each fix. No
+second engineer has reviewed the code.
 
 ## Layout
 
 ```
-app/           FastAPI app, settings, database, models, schemas
+sunfield/      the service: API, admin, ingest, identity, merge, claims, eligibility,
+               priority, logs, metrics, and the database code (db.py, db_settings.py)
 alembic/       migrations
-deploy/        container entrypoint and nginx config
-tests/         API tests
+data/          synthetic export files
+deploy/        container entrypoint and nginx config (HTTP and HTTPS)
+tests/         tests
 .github/       CI and deploy workflow
 ```
