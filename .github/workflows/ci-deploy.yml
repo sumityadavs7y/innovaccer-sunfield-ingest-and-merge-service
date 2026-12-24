@@ -1,0 +1,129 @@
+name: CI and deploy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # Never cancel a production deploy midway: a half-applied deploy is worse than a queued one.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  test:
+    name: Lint and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: hello_test
+          POSTGRES_USER: hello
+          POSTGRES_PASSWORD: hello
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U hello -d hello_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgresql+psycopg://hello:hello@localhost:5432/hello_test
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+
+      - name: Lint
+        run: ruff check . && ruff format --check .
+
+      - name: Test against PostgreSQL
+        run: pytest -q
+
+  build:
+    name: Build image
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build (no push) to catch Dockerfile breakage before deploy
+        run: docker build -t hello-fastapi:ci .
+
+  deploy:
+    name: Deploy to EC2
+    needs: [test, build]
+    # Only pushes to main deploy. Pull requests stop after tests.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 20
+    env:
+      APP_DIR: ${{ vars.EC2_APP_DIR || '/opt/hello' }}
+      DB_NAME: ${{ vars.DB_NAME || 'hello' }}
+      DB_USER: ${{ vars.DB_USER || 'hello' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure SSH
+        env:
+          EC2_SSH_PRIVATE_KEY: ${{ secrets.EC2_SSH_PRIVATE_KEY }}
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$EC2_SSH_PRIVATE_KEY" > ~/.ssh/deploy.pem
+          chmod 600 ~/.ssh/deploy.pem
+          ssh-keyscan -H "$EC2_HOST" >> ~/.ssh/known_hosts
+          printf 'Host hello-ec2\n  HostName %s\n  User %s\n  IdentityFile ~/.ssh/deploy.pem\n  ServerAliveInterval 30\n' \
+            "$EC2_HOST" "$EC2_USER" > ~/.ssh/config
+
+      - name: Sync files
+        run: |
+          set -euo pipefail
+          ssh hello-ec2 "sudo mkdir -p '${APP_DIR}' && sudo chown \"\$(id -un):\$(id -gn)\" '${APP_DIR}'"
+          rsync -az --delete \
+            --exclude '.git/' --exclude '.github/' --exclude '.env' --exclude '.env.*' \
+            --exclude '*.pem' --exclude '.venv/' --exclude '__pycache__/' --exclude 'test.db' \
+            ./ "hello-ec2:${APP_DIR}/"
+
+      - name: Write production .env (secrets never enter the repo)
+        env:
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${DB_PASSWORD}" ]]; then
+            echo "Missing required secret: DB_PASSWORD"; exit 1
+          fi
+          {
+            echo "DB_NAME=${DB_NAME}"
+            echo "DB_USER=${DB_USER}"
+            echo "DB_PASSWORD=${DB_PASSWORD}"
+          } | ssh hello-ec2 "umask 077 && cat > '${APP_DIR}/.env'"
+
+      - name: Deploy and wait for health
+        run: |
+          set -euo pipefail
+          ssh hello-ec2 "cd '${APP_DIR}' && docker compose up -d --build --remove-orphans"
+          for i in $(seq 1 30); do
+            if ssh hello-ec2 "curl -fsS http://127.0.0.1/health" >/dev/null 2>&1; then
+              echo "Healthy after ${i} checks"
+              ssh hello-ec2 "curl -fsS http://127.0.0.1/ready"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "Not healthy in time; recent logs:"
+          ssh hello-ec2 "cd '${APP_DIR}' && docker compose ps && docker compose logs --tail=80 app" || true
+          exit 1

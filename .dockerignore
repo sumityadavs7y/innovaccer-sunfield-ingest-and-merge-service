@@ -1,0 +1,14 @@
+.git
+.github
+.env
+.env.*
+*.pem
+*.db
+.venv
+venv
+__pycache__
+.pytest_cache
+.ruff_cache
+tests
+htmlcov
+.DS_Store
