@@ -89,6 +89,20 @@ jobs:
           printf 'Host hello-ec2\n  HostName %s\n  User %s\n  IdentityFile ~/.ssh/deploy.pem\n  ServerAliveInterval 30\n' \
             "$EC2_HOST" "$EC2_USER" > ~/.ssh/config
 
+      - name: Ensure Docker and Compose are installed on EC2
+        run: |
+          set -euo pipefail
+          ssh hello-ec2 'set -euo pipefail
+            if ! command -v docker >/dev/null 2>&1; then
+              curl -fsSL https://get.docker.com | sudo sh
+            fi
+            sudo systemctl enable --now docker
+            sudo usermod -aG docker "$(id -un)"
+            sudo docker compose version >/dev/null 2>&1 || sudo apt-get install -y docker-compose-plugin
+            docker --version
+            sudo docker compose version
+          '
+
       - name: Sync files
         run: |
           set -euo pipefail
