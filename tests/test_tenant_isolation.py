@@ -7,8 +7,8 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from sunfield.app import create_app
-from sunfield.db import get_engine
+from sunfield.api.app import create_app
+from sunfield.db.engine import get_engine
 from sunfield.ingest import ingest_directory
 from sunfield.settings import SunfieldSettings
 
@@ -94,7 +94,7 @@ def test_audit_trail_has_only_sunfield_changes(tenants, migrated_database):
     # The other tenant loaded last, so its audit rows are the newest. None may be listed.
     from sqlalchemy import select
 
-    from sunfield.models import GoldenMember, Tenant
+    from sunfield.db.models import GoldenMember, Tenant
 
     with Session(get_engine()) as session:
         other_golden_ids = set(

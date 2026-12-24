@@ -27,7 +27,8 @@ COPY sunfield ./sunfield
 COPY alembic ./alembic
 COPY alembic.ini ./
 COPY deploy/entrypoint.sh ./deploy/entrypoint.sh
-RUN chmod +x deploy/entrypoint.sh && chown -R app:app /app
+# App code stays owned by root, so the runtime user can read it but not change it.
+RUN chmod 755 deploy/entrypoint.sh
 
 USER app
 EXPOSE 8000

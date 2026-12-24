@@ -7,10 +7,10 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from sunfield.claims import ClaimFact, apply_closures, closing_claims
-from sunfield.db import get_engine
+from sunfield.db.engine import get_engine
+from sunfield.db.models import GapClosure, GoldenMember, IdentityLink, Tenant
+from sunfield.domain.claims import ClaimFact, apply_closures, closing_claims
 from sunfield.ingest import ingest_directory
-from sunfield.models import GapClosure, GoldenMember, IdentityLink, Tenant
 
 ROOT = Path(__file__).resolve().parent.parent
 REAL_DATA = ROOT / "data"

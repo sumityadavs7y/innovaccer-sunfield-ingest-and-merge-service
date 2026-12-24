@@ -15,7 +15,7 @@ from datetime import date
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from sunfield.models import GapClosure, GoldenMember
+from sunfield.db.models import GapClosure, GoldenMember
 
 
 @dataclass(frozen=True)

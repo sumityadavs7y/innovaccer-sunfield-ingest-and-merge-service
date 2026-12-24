@@ -4,7 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from sunfield.app import create_app
+from sunfield.api.app import create_app
 from sunfield.settings import SunfieldSettings
 
 

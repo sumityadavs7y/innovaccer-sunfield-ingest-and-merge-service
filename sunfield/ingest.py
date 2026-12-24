@@ -21,8 +21,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from sunfield.identity import IdentityReport, resolve_identities
-from sunfield.models import (
+from sunfield.db.models import (
     ClaimEvent,
     DeadLetter,
     IngestRun,
@@ -30,7 +29,8 @@ from sunfield.models import (
     SourceFile,
     Tenant,
 )
-from sunfield.validation import RowRejected, validate_claim, validate_member
+from sunfield.domain.identity import IdentityReport, resolve_identities
+from sunfield.domain.validation import RowRejected, validate_claim, validate_member
 
 MEMBER_PAGE_PATTERN = "members_page_*.json"
 CLAIMS_FILE = "recent_claims.json"
@@ -242,6 +242,23 @@ def _load_file(
     return report
 
 
+def run_summary(run: IngestRun) -> dict[str, Any]:
+    """The counts and status of one run. The only summary the CLI prints and the log records."""
+    return {
+        "run_id": run.id,
+        "status": run.status,
+        "error_code": run.error_code,
+        "files_loaded": run.files_loaded,
+        "files_skipped": run.files_skipped,
+        "observations_added": run.observations_added,
+        "claims_added": run.claims_added,
+        "dead_lettered": run.dead_lettered,
+        "duplicates_skipped": run.duplicates_skipped,
+        "golden_created": run.golden_created,
+        "golden_updated": run.golden_updated,
+    }
+
+
 def _failed_run(tenant_id: int, code: str) -> IngestRun:
     return IngestRun(
         tenant_id=tenant_id,
@@ -302,18 +319,5 @@ def ingest_directory(session: Session, tenant_slug: str, data_dir: Path) -> Inge
     run.golden_created = identity.golden_created
     run.golden_updated = identity.golden_updated
     session.commit()
-    logger.info(
-        "ingest_succeeded",
-        extra={
-            "run_id": run.id,
-            "files_loaded": run.files_loaded,
-            "files_skipped": run.files_skipped,
-            "observations_added": run.observations_added,
-            "claims_added": run.claims_added,
-            "dead_lettered": run.dead_lettered,
-            "duplicates_skipped": run.duplicates_skipped,
-            "golden_created": run.golden_created,
-            "golden_updated": run.golden_updated,
-        },
-    )
+    logger.info("ingest_succeeded", extra=run_summary(run))
     return IngestResult(run=run, files=reports, identity=identity)

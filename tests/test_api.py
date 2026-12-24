@@ -6,10 +6,10 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from sunfield.app import create_app
-from sunfield.db import get_engine
+from sunfield.api.app import create_app
+from sunfield.db.engine import get_engine
+from sunfield.db.models import GoldenMember, Tenant
 from sunfield.ingest import ingest_directory
-from sunfield.models import GoldenMember, Tenant
 from sunfield.settings import SunfieldSettings
 
 ROOT = Path(__file__).resolve().parent.parent

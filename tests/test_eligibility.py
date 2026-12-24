@@ -4,8 +4,9 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from sunfield.db import get_engine
-from sunfield.eligibility import (
+from sunfield.db.engine import get_engine
+from sunfield.db.models import GoldenMember, IdentityLink, Tenant
+from sunfield.domain.eligibility import (
     REASON_CONSENT_REVOKED,
     REASON_CONSENT_UNKNOWN,
     REASON_DECEASED,
@@ -16,7 +17,6 @@ from sunfield.eligibility import (
     shared_phones,
 )
 from sunfield.ingest import ingest_directory
-from sunfield.models import GoldenMember, IdentityLink, Tenant
 
 ROOT = Path(__file__).resolve().parent.parent
 REAL_DATA = ROOT / "data"

@@ -1,10 +1,12 @@
 import os
 import subprocess
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
+from fastapi.testclient import TestClient
 
 ROOT = Path(__file__).resolve().parent.parent
 TEST_DB_URL = os.environ.get("TEST_DATABASE_URL", f"sqlite:///{ROOT / 'test.db'}")
@@ -13,7 +15,9 @@ TEST_DB_URL = os.environ.get("TEST_DATABASE_URL", f"sqlite:///{ROOT / 'test.db'}
 os.environ["DATABASE_URL"] = TEST_DB_URL
 os.environ["APP_ENV"] = "test"
 
-from sunfield.db import Base, get_engine  # noqa: E402
+from sunfield.api.app import create_app  # noqa: E402
+from sunfield.db.engine import Base, get_engine  # noqa: E402
+from sunfield.settings import SunfieldSettings  # noqa: E402
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -37,7 +41,7 @@ def migrated_database() -> Iterator[None]:
 def clean_sunfield_tables(migrated_database: None) -> Iterator[None]:
     """Empty the Sunfield tables after every test, children before parents."""
     yield
-    from sunfield.models import (
+    from sunfield.db.models import (
         ClaimEvent,
         DeadLetter,
         GapClosure,
@@ -66,3 +70,14 @@ def clean_sunfield_tables(migrated_database: None) -> Iterator[None]:
             Tenant,
         ):
             conn.execute(model.__table__.delete())
+
+
+@pytest.fixture()
+def make_client() -> Callable[..., TestClient]:
+    """Build an API test client for one bearer token. Each test file shares this one helper."""
+
+    def _make(token: str, **settings_overrides: Any) -> TestClient:
+        settings = SunfieldSettings(_env_file=None, api_tokens=[token], **settings_overrides)
+        return TestClient(create_app(settings))
+
+    return _make

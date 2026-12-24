@@ -7,15 +7,15 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from sunfield.db import get_engine
-from sunfield.ingest import ingest_directory
-from sunfield.models import (
+from sunfield.db.engine import get_engine
+from sunfield.db.models import (
     ClaimEvent,
     DeadLetter,
     MemberObservation,
     SourceFile,
     Tenant,
 )
+from sunfield.ingest import ingest_directory
 
 ROOT = Path(__file__).resolve().parent.parent
 REAL_DATA = ROOT / "data"

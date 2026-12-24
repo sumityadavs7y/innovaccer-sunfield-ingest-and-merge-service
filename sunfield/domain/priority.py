@@ -17,9 +17,8 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from sunfield.models import GoldenMember
-
-_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+from sunfield.db.models import GoldenMember
+from sunfield.domain.merge import EPOCH
 
 
 @dataclass(frozen=True)
@@ -42,7 +41,7 @@ def priority_key(
 ) -> tuple[Any, ...]:
     """Sort ascending by this key to get the worklist order."""
     if last_contact_at is None:
-        contact_rank, contact_time = 0, _EPOCH  # never contacted sorts first
+        contact_rank, contact_time = 0, EPOCH  # never contacted sorts first
     else:
         contact_rank, contact_time = 1, _as_utc(last_contact_at)
     return (-risk_tier, -open_gap_count, contact_rank, contact_time, golden_key)

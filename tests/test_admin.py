@@ -5,19 +5,16 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from sunfield.app import create_app
-from sunfield.db import get_engine
+from sunfield.db.engine import get_engine
 from sunfield.ingest import ingest_directory
-from sunfield.settings import SunfieldSettings
 
 ROOT = Path(__file__).resolve().parent.parent
 REAL_DATA = ROOT / "data"
 
 
 @pytest.fixture()
-def client(migrated_database: None) -> TestClient:
-    settings = SunfieldSettings(_env_file=None, api_tokens=["test-token-admin-0123456789abcdef"])
-    return TestClient(create_app(settings))
+def client(make_client) -> TestClient:
+    return make_client("test-token-admin-0123456789abcdef")
 
 
 def _ingest(path: Path) -> None:

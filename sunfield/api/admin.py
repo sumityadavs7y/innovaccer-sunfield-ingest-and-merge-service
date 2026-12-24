@@ -15,8 +15,8 @@ from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from sunfield.db import get_session
-from sunfield.models import (
+from sunfield.db.engine import get_session
+from sunfield.db.models import (
     ClaimEvent,
     DeadLetter,
     GapClosure,
@@ -28,6 +28,7 @@ from sunfield.models import (
     SourceFile,
     Tenant,
 )
+from sunfield.db.queries import count_rows, tenant_id_for
 
 router = APIRouter(prefix="/admin")
 SessionDep = Annotated[Session, Depends(get_session)]
@@ -68,13 +69,6 @@ class StatusOut(BaseModel):
     runs: list[RunOut]
 
 
-def _count(session: Session, model: Any, *where: Any) -> int:
-    query = select(func.count()).select_from(model)
-    for condition in where:
-        query = query.where(condition)
-    return session.scalar(query) or 0
-
-
 def build_status(session: Session, tenant_slug: str) -> StatusOut:
     tenant = session.scalar(select(Tenant).where(Tenant.slug == tenant_slug))
     if tenant is None:
@@ -88,19 +82,21 @@ def build_status(session: Session, tenant_slug: str) -> StatusOut:
         .order_by(DeadLetter.reason)
     ).all()
     counts = CountsOut(
-        source_files=_count(session, SourceFile, SourceFile.tenant_id == tid),
-        member_observations=_count(session, MemberObservation, MemberObservation.tenant_id == tid),
-        claim_events=_count(session, ClaimEvent, ClaimEvent.tenant_id == tid),
-        golden_members=_count(session, GoldenMember, GoldenMember.tenant_id == tid),
-        outreach_eligible=_count(
+        source_files=count_rows(session, SourceFile, SourceFile.tenant_id == tid),
+        member_observations=count_rows(
+            session, MemberObservation, MemberObservation.tenant_id == tid
+        ),
+        claim_events=count_rows(session, ClaimEvent, ClaimEvent.tenant_id == tid),
+        golden_members=count_rows(session, GoldenMember, GoldenMember.tenant_id == tid),
+        outreach_eligible=count_rows(
             session,
             GoldenMember,
             GoldenMember.tenant_id == tid,
             GoldenMember.outreach_eligible.is_(True),
         ),
-        identity_links=_count(session, IdentityLink, IdentityLink.tenant_id == tid),
-        gap_closures=_count(session, GapClosure, GapClosure.tenant_id == tid),
-        dead_letters=_count(session, DeadLetter, DeadLetter.tenant_id == tid),
+        identity_links=count_rows(session, IdentityLink, IdentityLink.tenant_id == tid),
+        gap_closures=count_rows(session, GapClosure, GapClosure.tenant_id == tid),
+        dead_letters=count_rows(session, DeadLetter, DeadLetter.tenant_id == tid),
         dead_letters_by_reason={reason: total for reason, total in reasons},
     )
     runs = session.scalars(
@@ -248,9 +244,7 @@ def merge_audit(
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
 ) -> list[AuditOut]:
     """Recent changes to golden members. Fingerprints only, never the values."""
-    tenant_id = session.scalar(
-        select(Tenant.id).where(Tenant.slug == request.app.state.sunfield_settings.tenant_id)
-    )
+    tenant_id = tenant_id_for(session, request.app.state.sunfield_settings.tenant_id)
     if tenant_id is None:
         return []
     rows = session.scalars(
@@ -269,9 +263,7 @@ def dead_letter_review(
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
 ) -> list[DeadLetterOut]:
     """Recent rejected rows for review: reason, position and source file. No payloads."""
-    tenant_id = session.scalar(
-        select(Tenant.id).where(Tenant.slug == request.app.state.sunfield_settings.tenant_id)
-    )
+    tenant_id = tenant_id_for(session, request.app.state.sunfield_settings.tenant_id)
     if tenant_id is None:
         return []
     rows = session.execute(

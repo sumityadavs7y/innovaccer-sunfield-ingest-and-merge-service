@@ -3,8 +3,8 @@ from datetime import date
 
 import pytest
 
-from sunfield.merge import Candidate, merge_candidates
-from sunfield.validation import validate_member
+from sunfield.domain.merge import Candidate, merge_candidates
+from sunfield.domain.validation import validate_member
 
 
 def payload(**overrides):

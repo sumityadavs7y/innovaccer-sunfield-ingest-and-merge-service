@@ -13,10 +13,10 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import String, cast, select
 from sqlalchemy.orm import Session
 
-from sunfield.db import get_session
-from sunfield.models import GoldenMember, IdentityLink, Tenant
-from sunfield.priority import worklist as ranked_worklist
-from sunfield.validation import MEMBER_ID_PATTERN
+from sunfield.db.engine import get_session
+from sunfield.db.models import GoldenMember, IdentityLink, Tenant
+from sunfield.domain.priority import worklist as ranked_worklist
+from sunfield.domain.validation import MEMBER_ID_PATTERN
 
 router = APIRouter(prefix="/v1")
 SessionDep = Annotated[Session, Depends(get_session)]

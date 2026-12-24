@@ -18,8 +18,8 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from sunfield.models import GoldenMember
-from sunfield.validation import NANP_NUMBER
+from sunfield.db.models import GoldenMember
+from sunfield.domain.validation import NANP_NUMBER
 
 REASON_DECEASED = "deceased"
 REASON_CONSENT_REVOKED = "consent_revoked"

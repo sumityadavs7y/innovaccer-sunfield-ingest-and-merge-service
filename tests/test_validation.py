@@ -2,7 +2,7 @@ from datetime import date
 
 import pytest
 
-from sunfield.validation import RowRejected, validate_claim, validate_member
+from sunfield.domain.validation import RowRejected, validate_claim, validate_member
 
 SNAPSHOT = date(2026, 12, 14)
 

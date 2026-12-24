@@ -7,11 +7,11 @@ from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from sunfield.admin import router as admin_router
-from sunfield.api import router as member_router
-from sunfield.db import get_session, ping_database
+from sunfield.api.admin import router as admin_router
+from sunfield.api.members import router as member_router
+from sunfield.api.metrics import record_request, render
+from sunfield.db.engine import get_session, ping_database
 from sunfield.logging_setup import configure_logging
-from sunfield.metrics import record_request, render
 from sunfield.settings import SunfieldSettings, get_sunfield_settings
 
 SessionDep = Annotated[Session, Depends(get_session)]

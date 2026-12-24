@@ -15,9 +15,10 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from typing import Any
 
-from sunfield.validation import MemberRow
+from sunfield.domain.validation import MemberRow
 
-_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+# The earliest possible time. Sorts a missing contact time before any real one.
+EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
 
 @dataclass(frozen=True)
@@ -34,7 +35,7 @@ def _base_key(candidate: Candidate) -> tuple[date, str]:
 
 
 def _contact_key(candidate: Candidate) -> tuple[datetime, str]:
-    contact = candidate.row.last_contact_at or _EPOCH
+    contact = candidate.row.last_contact_at or EPOCH
     return (contact, candidate.content_hash)
 
 

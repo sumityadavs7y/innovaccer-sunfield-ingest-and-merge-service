@@ -7,10 +7,11 @@ from the database at scrape time.
 import threading
 from collections import Counter
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from sunfield.models import DeadLetter, GoldenMember, IngestRun, Tenant
+from sunfield.db.models import DeadLetter, GoldenMember, IngestRun
+from sunfield.db.queries import count_rows, tenant_id_for
 
 _lock = threading.Lock()
 _requests: Counter[tuple[str, str, int]] = Counter()
@@ -43,36 +44,17 @@ def render(session: Session, tenant_slug: str) -> str:
             f'route="{_escape(route)}",status="{status}"}} {total}'
         )
 
-    tenant_id = session.scalar(select(Tenant.id).where(Tenant.slug == tenant_slug))
-    golden = eligible = dead = 0
-    last_failed = 0
+    tenant_id = tenant_id_for(session, tenant_slug)
+    golden = eligible = dead = last_failed = 0
     if tenant_id is not None:
-        golden = (
-            session.scalar(
-                select(func.count())
-                .select_from(GoldenMember)
-                .where(GoldenMember.tenant_id == tenant_id)
-            )
-            or 0
+        golden = count_rows(session, GoldenMember, GoldenMember.tenant_id == tenant_id)
+        eligible = count_rows(
+            session,
+            GoldenMember,
+            GoldenMember.tenant_id == tenant_id,
+            GoldenMember.outreach_eligible.is_(True),
         )
-        eligible = (
-            session.scalar(
-                select(func.count())
-                .select_from(GoldenMember)
-                .where(
-                    GoldenMember.tenant_id == tenant_id, GoldenMember.outreach_eligible.is_(True)
-                )
-            )
-            or 0
-        )
-        dead = (
-            session.scalar(
-                select(func.count())
-                .select_from(DeadLetter)
-                .where(DeadLetter.tenant_id == tenant_id)
-            )
-            or 0
-        )
+        dead = count_rows(session, DeadLetter, DeadLetter.tenant_id == tenant_id)
         latest = session.scalar(
             select(IngestRun.status)
             .where(IngestRun.tenant_id == tenant_id)

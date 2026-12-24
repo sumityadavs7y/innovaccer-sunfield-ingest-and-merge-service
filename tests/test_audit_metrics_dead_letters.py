@@ -7,12 +7,10 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from sunfield.app import create_app
-from sunfield.db import get_engine
+from sunfield.api.metrics import reset_requests
+from sunfield.db.engine import get_engine
+from sunfield.db.models import MergeAudit
 from sunfield.ingest import ingest_directory
-from sunfield.metrics import reset_requests
-from sunfield.models import MergeAudit
-from sunfield.settings import SunfieldSettings
 
 ROOT = Path(__file__).resolve().parent.parent
 REAL_DATA = ROOT / "data"
@@ -46,9 +44,9 @@ def _write_page(folder: Path, snapshot: str, **overrides) -> Path:
 
 
 @pytest.fixture()
-def client(migrated_database: None) -> TestClient:
+def client(make_client) -> TestClient:
     reset_requests()
-    return TestClient(create_app(SunfieldSettings(_env_file=None, api_tokens=[TOKEN])))
+    return make_client(TOKEN)
 
 
 # Merge audit trail

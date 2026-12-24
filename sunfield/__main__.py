@@ -10,8 +10,8 @@ import sys
 
 from sqlalchemy.orm import Session
 
-from sunfield.db import get_engine
-from sunfield.ingest import ingest_directory
+from sunfield.db.engine import get_engine
+from sunfield.ingest import ingest_directory, run_summary
 from sunfield.settings import get_sunfield_settings
 
 
@@ -26,19 +26,7 @@ def main(argv: list[str] | None = None) -> int:
         with Session(get_engine()) as session:
             result = ingest_directory(session, settings.tenant_id, settings.data_dir)
         run = result.run
-        summary = {
-            "run_id": run.id,
-            "status": run.status,
-            "error_code": run.error_code,
-            "files_loaded": run.files_loaded,
-            "files_skipped": run.files_skipped,
-            "observations_added": run.observations_added,
-            "claims_added": run.claims_added,
-            "dead_lettered": run.dead_lettered,
-            "duplicates_skipped": run.duplicates_skipped,
-            "golden_created": run.golden_created,
-            "golden_updated": run.golden_updated,
-        }
+        summary = run_summary(run)
         print(json.dumps(summary))
         return 0 if run.status == "succeeded" else 1
     return 2

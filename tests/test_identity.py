@@ -4,10 +4,10 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from sunfield.db import get_engine
-from sunfield.identity import RULE_SOURCE_MEMBER_ID, golden_key_for, resolve_identities
+from sunfield.db.engine import get_engine
+from sunfield.db.models import DeadLetter, GoldenMember, IdentityLink, MemberObservation, Tenant
+from sunfield.domain.identity import RULE_SOURCE_MEMBER_ID, golden_key_for, resolve_identities
 from sunfield.ingest import ingest_directory
-from sunfield.models import DeadLetter, GoldenMember, IdentityLink, MemberObservation, Tenant
 
 ROOT = Path(__file__).resolve().parent.parent
 REAL_DATA = ROOT / "data"

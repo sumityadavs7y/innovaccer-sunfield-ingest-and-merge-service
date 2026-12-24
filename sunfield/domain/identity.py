@@ -5,7 +5,7 @@ phone never link two source keys, so two rows with different member_ids stay sep
 even when they look alike.
 
 Every link stores the rule that created it, so the decision can be audited later.
-Golden values come from sunfield.merge, so they depend only on the observations.
+Golden values come from sunfield.domain.merge, so they depend only on the observations.
 """
 
 import hashlib
@@ -18,10 +18,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from sunfield.claims import ClaimFact, apply_closures, closing_claims, sync_closures
-from sunfield.eligibility import refresh_eligibility
-from sunfield.merge import Candidate, merge_candidates
-from sunfield.models import (
+from sunfield.db.models import (
     ClaimEvent,
     GoldenMember,
     IdentityLink,
@@ -29,7 +26,10 @@ from sunfield.models import (
     MergeAudit,
     Tenant,
 )
-from sunfield.validation import validate_member
+from sunfield.domain.claims import ClaimFact, apply_closures, closing_claims, sync_closures
+from sunfield.domain.eligibility import refresh_eligibility
+from sunfield.domain.merge import Candidate, merge_candidates
+from sunfield.domain.validation import validate_member
 
 RULE_SOURCE_MEMBER_ID = "source_member_id"
 # Fixed namespace so the same tenant and source key always give the same golden key.

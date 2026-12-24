@@ -94,7 +94,7 @@ export DATABASE_URL=postgresql+psycopg://hello:hello@localhost:5432/hello
 export API_TOKENS='["local-dev-token-0123456789abcdef"]'
 alembic upgrade head
 python -m sunfield ingest
-uvicorn sunfield.app:app --reload
+uvicorn sunfield.api.app:app --reload
 ```
 
 ## Configuration
@@ -330,11 +330,20 @@ second engineer has reviewed the code.
 ## Layout
 
 ```
-sunfield/      the service: API, admin, ingest, identity, merge, claims, eligibility,
-               priority, logs, metrics, and the database code (db.py, settings.py)
-alembic/       migrations
-data/          synthetic export files
-deploy/        container entrypoint and nginx config (HTTP and HTTPS)
-tests/         tests
-.github/       CI and deploy workflow
+sunfield/
+  api/          the HTTP layer: app.py (factory and middleware), members.py (the /v1 API),
+                admin.py (status pages), metrics.py (Prometheus text)
+  domain/       the rules. validation and merge are pure functions. identity, claims,
+                eligibility and priority read or write the tables through a session
+  db/           engine.py (engine, sessions), models.py (tables), queries.py (shared helpers)
+  ingest.py     loads the export files and records each run
+  settings.py   all configuration, from environment variables and .env
+  logging_setup.py  JSON logs with the PHI allowlist
+  __main__.py   the command line: python -m sunfield ingest
+alembic/        migrations
+data/           synthetic export files
+deploy/         container entrypoint and nginx config (HTTP and HTTPS)
+docs/           the build brief
+tests/          tests
+.github/        CI and deploy workflow
 ```
