@@ -1,4 +1,4 @@
-# Local development only. Load it with the base file:
+# Local development only. Runs the Sunfield API (sunfield.app) on port 80 through nginx. Load it with the base file:
 #   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
 #
 # The app code is mounted from the host and uvicorn reloads when a file changes,
@@ -12,11 +12,13 @@ services:
       - -c
       - >-
         alembic upgrade head &&
-        exec uvicorn app.main:app --host 0.0.0.0 --port 8000
-        --reload --reload-dir /app/app --reload-dir /app/sunfield
+        exec uvicorn sunfield.app:app --host 0.0.0.0 --port 8000
+        --reload --reload-dir /app/sunfield --reload-dir /app/app
         --proxy-headers --forwarded-allow-ips "*" --no-server-header
     environment:
       APP_ENV: development
+      # The local token lives in .env (git-ignored). Calls with it reach tenant "sunfield".
+      TENANT_TOKENS: '{"${LOCAL_API_TOKEN}":"sunfield"}'
     volumes:
       - ./app:/app/app:ro
       - ./sunfield:/app/sunfield:ro
