@@ -45,6 +45,27 @@ services:
     expose: ["8000"]
     networks: [internal]
 
+  # One-off job: migrate, then load the export files in ./data for the Sunfield tenant.
+  # Not started by `docker compose up`. Run it with:
+  #   docker compose --profile ingest run --rm ingest
+  ingest:
+    build: .
+    profiles: ["ingest"]
+    restart: "no"
+    logging: *default-logging
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://${DB_USER:-hello}:${DB_PASSWORD}@db:5432/${DB_NAME:-hello}
+      DATA_DIR: /app/data
+      TENANT_ID: sunfield
+    entrypoint: ["sh", "-c", "alembic upgrade head && exec python -m sunfield ingest"]
+    volumes:
+      - ./data:/app/data:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [internal]
+
   nginx:
     image: nginx:1.27-alpine
     restart: unless-stopped
