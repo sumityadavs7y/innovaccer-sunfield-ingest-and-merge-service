@@ -20,7 +20,7 @@ from pydantic import (
 
 MEMBER_ID_PATTERN = r"^SYN-M-\d{6}$"
 # North American numbering plan: area code and exchange cannot start with 0 or 1.
-_NANP_DIGITS = re.compile(r"^[2-9]\d{2}[2-9]\d{6}$")
+NANP_NUMBER = re.compile(r"^[2-9]\d{2}[2-9]\d{6}$")
 GAP_CODES = ("GSD", "CBP")
 
 
@@ -46,7 +46,7 @@ class MemberRow(BaseModel):
     @classmethod
     def _phone_is_a_valid_us_number(cls, value: str) -> str:
         digits = re.sub(r"\D", "", value)
-        if not _NANP_DIGITS.match(digits):
+        if not NANP_NUMBER.match(digits):
             raise ValueError("invalid_phone")
         return value
 

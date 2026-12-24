@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from sunfield.app import create_app
-from sunfield.config import SunfieldSettings
+from sunfield.settings import SunfieldSettings
 
 
 @pytest.fixture()

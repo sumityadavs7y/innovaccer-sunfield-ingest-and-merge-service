@@ -10,9 +10,9 @@ import sys
 
 from sqlalchemy.orm import Session
 
-from sunfield.config import get_sunfield_settings
 from sunfield.db import get_engine
 from sunfield.ingest import ingest_directory
+from sunfield.settings import get_sunfield_settings
 
 
 def main(argv: list[str] | None = None) -> int:

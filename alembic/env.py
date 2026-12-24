@@ -5,13 +5,13 @@ from sqlalchemy import engine_from_config, pool
 import sunfield.models  # noqa: F401  (registers Sunfield tables on Base.metadata)
 from alembic import context
 from sunfield.db import Base
-from sunfield.db_settings import get_settings
+from sunfield.settings import get_database_settings
 
 config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name, disable_existing_loggers=False)
 
-config.set_main_option("sqlalchemy.url", get_settings().database_url.replace("%", "%%"))
+config.set_main_option("sqlalchemy.url", get_database_settings().database_url.replace("%", "%%"))
 target_metadata = Base.metadata
 
 

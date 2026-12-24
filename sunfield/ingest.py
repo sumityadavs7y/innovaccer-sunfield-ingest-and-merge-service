@@ -127,6 +127,72 @@ def _load_seen(session: Session, tenant_id: int) -> _Seen:
     return _Seen(observations=observations, claims=claims, dead_letters=dead)
 
 
+def _add_member(
+    session, tenant, source, position, raw, snapshot, content_hash, seen, report
+) -> None:
+    row = validate_member(raw, snapshot)
+    key = (snapshot, content_hash)
+    if key in seen.observations:
+        report.duplicates += 1
+        return
+    seen.observations.add(key)
+    session.add(
+        MemberObservation(
+            tenant_id=tenant.id,
+            source_file_id=source.id,
+            position=position,
+            source_key=row.member_id,
+            snapshot_date=snapshot,
+            content_hash=content_hash,
+            payload=raw,
+        )
+    )
+    report.accepted += 1
+
+
+def _add_claim(session, tenant, source, position, raw, content_hash, seen, report) -> None:
+    claim = validate_claim(raw)
+    if content_hash in seen.claims:
+        report.duplicates += 1
+        return
+    seen.claims.add(content_hash)
+    session.add(
+        ClaimEvent(
+            tenant_id=tenant.id,
+            source_file_id=source.id,
+            position=position,
+            member_key=claim.member_id,
+            code=claim.code,
+            note=claim.note,
+            service_date=claim.service_date,
+            received_date=claim.received_date,
+            content_hash=content_hash,
+        )
+    )
+    report.accepted += 1
+
+
+def _add_dead_letter(
+    session, tenant, source, position, raw, content_hash, seen, report, rejected
+) -> None:
+    if content_hash in seen.dead_letters:
+        report.duplicates += 1
+        return
+    seen.dead_letters.add(content_hash)
+    report.rejected += 1
+    report.reasons[rejected.reason] = report.reasons.get(rejected.reason, 0) + 1
+    session.add(
+        DeadLetter(
+            tenant_id=tenant.id,
+            source_file_id=source.id,
+            position=position,
+            reason=rejected.reason,
+            content_hash=content_hash,
+            payload=raw if isinstance(raw, dict) else {"value": raw},
+        )
+    )
+
+
 def _load_file(
     session: Session,
     run: IngestRun,
@@ -163,60 +229,14 @@ def _load_file(
         content_hash = _sha256(_canonical(raw).encode())
         try:
             if kind == "members":
-                row = validate_member(raw, snapshot)
-                key = (snapshot, content_hash)
-                if key in seen.observations:
-                    report.duplicates += 1
-                else:
-                    seen.observations.add(key)
-                    session.add(
-                        MemberObservation(
-                            tenant_id=tenant.id,
-                            source_file_id=source.id,
-                            position=position,
-                            source_key=row.member_id,
-                            snapshot_date=snapshot,
-                            content_hash=content_hash,
-                            payload=raw,
-                        )
-                    )
-                    report.accepted += 1
-            else:
-                claim = validate_claim(raw)
-                if content_hash in seen.claims:
-                    report.duplicates += 1
-                else:
-                    seen.claims.add(content_hash)
-                    session.add(
-                        ClaimEvent(
-                            tenant_id=tenant.id,
-                            source_file_id=source.id,
-                            position=position,
-                            member_key=claim.member_id,
-                            code=claim.code,
-                            note=claim.note,
-                            service_date=claim.service_date,
-                            received_date=claim.received_date,
-                            content_hash=content_hash,
-                        )
-                    )
-                    report.accepted += 1
-        except RowRejected as rejected:
-            if content_hash in seen.dead_letters:
-                report.duplicates += 1
-                continue
-            seen.dead_letters.add(content_hash)
-            report.rejected += 1
-            report.reasons[rejected.reason] = report.reasons.get(rejected.reason, 0) + 1
-            session.add(
-                DeadLetter(
-                    tenant_id=tenant.id,
-                    source_file_id=source.id,
-                    position=position,
-                    reason=rejected.reason,
-                    content_hash=content_hash,
-                    payload=raw if isinstance(raw, dict) else {"value": raw},
+                _add_member(
+                    session, tenant, source, position, raw, snapshot, content_hash, seen, report
                 )
+            else:
+                _add_claim(session, tenant, source, position, raw, content_hash, seen, report)
+        except RowRejected as rejected:
+            _add_dead_letter(
+                session, tenant, source, position, raw, content_hash, seen, report, rejected
             )
     session.flush()
     return report

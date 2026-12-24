@@ -6,9 +6,9 @@ from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from sunfield.app import create_app
-from sunfield.config import SunfieldSettings
 from sunfield.db import get_engine
 from sunfield.ingest import ingest_directory
+from sunfield.settings import SunfieldSettings
 
 ROOT = Path(__file__).resolve().parent.parent
 REAL_DATA = ROOT / "data"

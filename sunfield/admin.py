@@ -51,15 +51,15 @@ class RunOut(BaseModel):
 
 
 class CountsOut(BaseModel):
-    source_files: int
-    member_observations: int
-    claim_events: int
-    golden_members: int
-    outreach_eligible: int
-    identity_links: int
-    gap_closures: int
-    dead_letters: int
-    dead_letters_by_reason: dict[str, int]
+    source_files: int = 0
+    member_observations: int = 0
+    claim_events: int = 0
+    golden_members: int = 0
+    outreach_eligible: int = 0
+    identity_links: int = 0
+    gap_closures: int = 0
+    dead_letters: int = 0
+    dead_letters_by_reason: dict[str, int] = {}
 
 
 class StatusOut(BaseModel):
@@ -78,18 +78,7 @@ def _count(session: Session, model: Any, *where: Any) -> int:
 def build_status(session: Session, tenant_slug: str) -> StatusOut:
     tenant = session.scalar(select(Tenant).where(Tenant.slug == tenant_slug))
     if tenant is None:
-        empty = CountsOut(
-            source_files=0,
-            member_observations=0,
-            claim_events=0,
-            golden_members=0,
-            outreach_eligible=0,
-            identity_links=0,
-            gap_closures=0,
-            dead_letters=0,
-            dead_letters_by_reason={},
-        )
-        return StatusOut(tenant=None, counts=empty, runs=[])
+        return StatusOut(tenant=None, counts=CountsOut(), runs=[])
 
     tid = tenant.id
     reasons = session.execute(

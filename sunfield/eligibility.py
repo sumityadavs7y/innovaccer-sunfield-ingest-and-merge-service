@@ -19,14 +19,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from sunfield.models import GoldenMember
+from sunfield.validation import NANP_NUMBER
 
 REASON_DECEASED = "deceased"
 REASON_CONSENT_REVOKED = "consent_revoked"
 REASON_CONSENT_UNKNOWN = "consent_unknown"
 REASON_PHONE_INVALID = "phone_invalid"
 REASON_PHONE_SHARED = "phone_shared_needs_review"
-
-_NANP = re.compile(r"^[2-9]\d{2}[2-9]\d{6}$")
 
 
 def normalized_phone(phone: str | None) -> str | None:
@@ -36,7 +35,7 @@ def normalized_phone(phone: str | None) -> str | None:
     digits = re.sub(r"\D", "", phone)
     if len(digits) == 11 and digits.startswith("1"):
         digits = digits[1:]
-    return digits if _NANP.match(digits) else None
+    return digits if NANP_NUMBER.match(digits) else None
 
 
 def shared_phones(phones: Iterable[str | None]) -> set[str]:

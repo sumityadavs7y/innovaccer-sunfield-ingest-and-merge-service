@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from sunfield.__main__ import main
-from sunfield.config import get_sunfield_settings
+from sunfield.settings import get_sunfield_settings
 
 ROOT = Path(__file__).resolve().parent.parent
 REAL_DATA = ROOT / "data"

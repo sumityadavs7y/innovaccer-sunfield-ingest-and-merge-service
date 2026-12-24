@@ -331,7 +331,7 @@ second engineer has reviewed the code.
 
 ```
 sunfield/      the service: API, admin, ingest, identity, merge, claims, eligibility,
-               priority, logs, metrics, and the database code (db.py, db_settings.py)
+               priority, logs, metrics, and the database code (db.py, settings.py)
 alembic/       migrations
 data/          synthetic export files
 deploy/        container entrypoint and nginx config (HTTP and HTTPS)
