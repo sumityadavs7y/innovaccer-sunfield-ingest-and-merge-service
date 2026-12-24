@@ -46,7 +46,8 @@ cp .env.example .env
 
 Then edit `.env`:
 
-- `DB_PASSWORD`: any value.
+- `DB_PASSWORD`: any value using only letters, digits, `.`, `_`, `~` and `-`. Other characters
+  break `DATABASE_URL`, which Compose builds without escaping the password.
 - `LOCAL_API_TOKEN`: any long random string. Add this line yourself, because `.env.example`
   does not have it. The dev file turns it into the API token for local calls.
 - `API_TOKENS` is not needed locally. The dev file sets it from `LOCAL_API_TOKEN`.
@@ -118,7 +119,7 @@ Secrets stay in `.env` (git-ignored) or the server's environment. Nothing secret
 
 1. **Lint and test** against a PostgreSQL service container.
 2. **Build** the image, so a broken Dockerfile fails before deploy.
-3. **Deploy** on pushes to `main` only. The job copies the repo to the server, writes the
+3. **Deploy** on pushes to `main`, or a manual run of the workflow from `main`. A manual run from any other branch does not deploy. The job copies the repo to the server, writes the
    server's `.env`, makes the HTTPS certificate if it is missing, runs
    `docker compose up -d --build --remove-orphans`, and waits for `/health` on port 80.
    It then checks `/ready` over HTTPS on port 443, which fails if the database is down, and
@@ -133,7 +134,7 @@ Create an environment named `production`, then add:
 | Secret | `EC2_HOST` | Public IP or DNS name of the server |
 | Secret | `EC2_USER` | SSH user, for example `ubuntu` |
 | Secret | `EC2_SSH_PRIVATE_KEY` | Full PEM contents of a deploy key |
-| Secret | `DB_PASSWORD` | Strong PostgreSQL password |
+| Secret | `DB_PASSWORD` | Strong PostgreSQL password, using only letters, digits, `.`, `_`, `~` and `-`. The deploy rejects other characters, because the password goes unescaped into `DATABASE_URL` |
 | Secret | `API_TOKENS` | JSON list of bearer tokens, for example `["<long random token>"]` |
 | Variable | `EC2_APP_DIR` | Optional, defaults to `/opt/hello` |
 | Variable | `DB_NAME` | Optional, defaults to `hello` |

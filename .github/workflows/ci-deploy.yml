@@ -64,7 +64,8 @@ jobs:
     name: Deploy to EC2
     needs: [test, build]
     # Only pushes to main deploy. Pull requests stop after tests.
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+    # Main only, for both a push and a manual run. A manual run from another branch must not deploy.
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     environment: production
     timeout-minutes: 20
@@ -121,6 +122,11 @@ jobs:
           set -euo pipefail
           if [[ -z "${DB_PASSWORD}" ]]; then
             echo "Missing required secret: DB_PASSWORD"; exit 1
+          fi
+          # The password goes unescaped into DATABASE_URL in docker-compose.yml, so characters
+          # such as @ / : # ? would break the connection. Allow only URL-safe characters.
+          if [[ ! "${DB_PASSWORD}" =~ ^[A-Za-z0-9._~-]+$ ]]; then
+            echo "DB_PASSWORD may only contain letters, digits, '.', '_', '~' and '-'"; exit 1
           fi
           if [[ -z "${API_TOKENS}" ]]; then
             # Not fatal: with no tokens the Sunfield API refuses every call (401).
