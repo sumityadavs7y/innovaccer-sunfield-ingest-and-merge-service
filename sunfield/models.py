@@ -138,6 +138,21 @@ class ClaimEvent(Base):
     content_hash: Mapped[str] = mapped_column(String(64))
 
 
+class GapClosure(Base):
+    """Evidence that a claim closed an open gap on a golden member. One row per gap."""
+
+    __tablename__ = "gap_closures"
+    __table_args__ = (UniqueConstraint("golden_member_id", "code", name="uq_gap_closure_gap"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id"), index=True)
+    golden_member_id: Mapped[int] = mapped_column(ForeignKey("golden_members.id"), index=True)
+    code: Mapped[str] = mapped_column(String(32))
+    claim_event_id: Mapped[int] = mapped_column(ForeignKey("claim_events.id"))
+    service_date: Mapped[date] = mapped_column(Date)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
 class Outcome(Base):
     """A logged contact result. Written by the service, never by the export."""
 

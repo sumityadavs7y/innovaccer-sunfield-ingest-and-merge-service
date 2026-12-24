@@ -16,8 +16,15 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from sunfield.claims import ClaimFact, apply_closures, closing_claims, sync_closures
 from sunfield.merge import Candidate, merge_candidates
-from sunfield.models import GoldenMember, IdentityLink, MemberObservation, Tenant
+from sunfield.models import (
+    ClaimEvent,
+    GoldenMember,
+    IdentityLink,
+    MemberObservation,
+    Tenant,
+)
 from sunfield.validation import validate_member
 
 RULE_SOURCE_MEMBER_ID = "source_member_id"
@@ -30,6 +37,7 @@ class IdentityReport:
     golden_created: int = 0
     golden_updated: int = 0
     links_created: int = 0
+    gap_closures_changed: int = 0
 
 
 def golden_key_for(tenant_slug: str, source_key: str) -> str:
@@ -69,8 +77,23 @@ def resolve_identities(session: Session, tenant: Tenant, tenant_slug: str) -> Id
     for observation in observations:
         by_key.setdefault(observation.source_key, []).append(observation)
 
+    claim_facts: dict[str, list[ClaimFact]] = {}
+    for claim in session.scalars(select(ClaimEvent).where(ClaimEvent.tenant_id == tenant.id)):
+        claim_facts.setdefault(claim.member_key, []).append(
+            ClaimFact(
+                claim_id=claim.id,
+                member_key=claim.member_key,
+                code=claim.code,
+                note=claim.note,
+                service_date=claim.service_date,
+                content_hash=claim.content_hash,
+            )
+        )
+
     for source_key in sorted(by_key):
         merged = merge_candidates(_candidates(by_key[source_key]))
+        closing = closing_claims(claim_facts.get(source_key, []), merged["source_snapshot_date"])
+        merged["open_gaps"], closed = apply_closures(merged["open_gaps"], closing)
         link = links.get(source_key)
 
         if link is None:
@@ -92,9 +115,11 @@ def resolve_identities(session: Session, tenant: Tenant, tenant_slug: str) -> Id
             )
             report.golden_created += 1
             report.links_created += 1
+            report.gap_closures_changed += sync_closures(session, tenant.id, golden, closed)
             continue
 
         golden = session.get(GoldenMember, link.golden_member_id)
+        report.gap_closures_changed += sync_closures(session, tenant.id, golden, closed)
         changed = {
             name: value
             for name, value in merged.items()

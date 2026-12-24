@@ -55,6 +55,7 @@ def clean_sunfield_tables(migrated_database: None) -> Iterator[None]:
     from sunfield.models import (
         ClaimEvent,
         DeadLetter,
+        GapClosure,
         GoldenMember,
         IdentityLink,
         IngestRun,
@@ -67,6 +68,7 @@ def clean_sunfield_tables(migrated_database: None) -> Iterator[None]:
     with get_engine().begin() as conn:
         for model in (
             DeadLetter,
+            GapClosure,
             ClaimEvent,
             Outcome,
             IdentityLink,
