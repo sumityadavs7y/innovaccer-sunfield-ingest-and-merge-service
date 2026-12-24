@@ -7,8 +7,8 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.db import get_engine
 from sunfield.claims import ClaimFact, apply_closures, closing_claims
+from sunfield.db import get_engine
 from sunfield.ingest import ingest_directory
 from sunfield.models import GapClosure, GoldenMember, IdentityLink, Tenant
 

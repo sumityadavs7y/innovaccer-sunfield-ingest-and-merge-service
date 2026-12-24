@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
-from app.db import Base, get_engine
+from sunfield.db import Base, get_engine
 from sunfield.models import (
     ClaimEvent,
     DeadLetter,

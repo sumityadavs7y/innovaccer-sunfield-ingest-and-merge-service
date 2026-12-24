@@ -5,9 +5,9 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
-from app.db import get_engine
 from sunfield.app import create_app
 from sunfield.config import SunfieldSettings
+from sunfield.db import get_engine
 from sunfield.ingest import ingest_directory
 
 ROOT = Path(__file__).resolve().parent.parent

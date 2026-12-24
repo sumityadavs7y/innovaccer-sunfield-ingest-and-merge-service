@@ -4,7 +4,7 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.db import get_engine
+from sunfield.db import get_engine
 from sunfield.eligibility import (
     REASON_CONSENT_REVOKED,
     REASON_CONSENT_UNKNOWN,

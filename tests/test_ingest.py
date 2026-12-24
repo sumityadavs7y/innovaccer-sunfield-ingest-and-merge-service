@@ -7,7 +7,7 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.db import get_engine
+from sunfield.db import get_engine
 from sunfield.ingest import ingest_directory
 from sunfield.models import (
     ClaimEvent,

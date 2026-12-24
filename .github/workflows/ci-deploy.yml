@@ -58,7 +58,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build (no push) to catch Dockerfile breakage before deploy
-        run: docker build -t hello-fastapi:ci .
+        run: docker build -t sunfield:ci .
 
   deploy:
     name: Deploy to EC2
@@ -115,15 +115,22 @@ jobs:
       - name: Write production .env (secrets never enter the repo)
         env:
           DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          API_TOKENS: ${{ secrets.API_TOKENS }}
         run: |
           set -euo pipefail
           if [[ -z "${DB_PASSWORD}" ]]; then
             echo "Missing required secret: DB_PASSWORD"; exit 1
           fi
+          if [[ -z "${API_TOKENS}" ]]; then
+            # Not fatal: with no tokens the Sunfield API refuses every call (401).
+            echo "::warning::Secret API_TOKENS is not set; the Sunfield API will refuse all calls"
+          fi
           {
             echo "DB_NAME=${DB_NAME}"
             echo "DB_USER=${DB_USER}"
             echo "DB_PASSWORD=${DB_PASSWORD}"
+            echo "TENANT_ID=sunfield"
+            echo "API_TOKENS=${API_TOKENS:-[]}"
           } | ssh hello-ec2 "umask 077 && cat > '${APP_DIR}/.env'"
 
       - name: Deploy and wait for health
@@ -139,5 +146,10 @@ jobs:
             sleep 5
           done
           echo "Not healthy in time; recent logs:"
-          ssh hello-ec2 "cd '${APP_DIR}' && docker compose ps && docker compose logs --tail=80 app" || true
+          ssh hello-ec2 "cd '${APP_DIR}' && docker compose ps && docker compose logs --tail=80 sunfield" || true
           exit 1
+
+      - name: "Load the export files (idempotent: unchanged files are skipped)"
+        run: |
+          set -euo pipefail
+          ssh hello-ec2 "cd '${APP_DIR}' && docker compose --profile ingest run --rm --build ingest"

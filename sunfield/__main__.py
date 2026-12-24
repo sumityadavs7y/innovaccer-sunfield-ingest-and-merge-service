@@ -10,8 +10,8 @@ import sys
 
 from sqlalchemy.orm import Session
 
-from app.db import get_engine
 from sunfield.config import get_sunfield_settings
+from sunfield.db import get_engine
 from sunfield.ingest import ingest_directory
 
 

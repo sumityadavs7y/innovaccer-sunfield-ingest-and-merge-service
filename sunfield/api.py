@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.db import get_session
+from sunfield.db import get_session
 from sunfield.models import GoldenMember, IdentityLink, Tenant
 from sunfield.priority import worklist as ranked_worklist
 from sunfield.validation import MEMBER_ID_PATTERN

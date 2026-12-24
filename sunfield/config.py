@@ -6,7 +6,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class SunfieldSettings(BaseSettings):
-    """Sunfield-specific configuration. Database settings live in app.config.
+    """Sunfield-specific configuration. Database settings live in sunfield.db_settings.
 
     Read from environment variables (or .env locally): TENANT_ID, DATA_DIR and API_TOKENS.
     """

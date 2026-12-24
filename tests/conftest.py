@@ -5,7 +5,6 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 
 ROOT = Path(__file__).resolve().parent.parent
 TEST_DB_URL = os.environ.get("TEST_DATABASE_URL", f"sqlite:///{ROOT / 'test.db'}")
@@ -14,8 +13,7 @@ TEST_DB_URL = os.environ.get("TEST_DATABASE_URL", f"sqlite:///{ROOT / 'test.db'}
 os.environ["DATABASE_URL"] = TEST_DB_URL
 os.environ["APP_ENV"] = "test"
 
-from app.db import Base, get_engine  # noqa: E402
-from app.main import app  # noqa: E402
+from sunfield.db import Base, get_engine  # noqa: E402
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -33,19 +31,6 @@ def migrated_database() -> Iterator[None]:
     )
     yield
     Base.metadata.drop_all(engine)
-
-
-@pytest.fixture()
-def client(migrated_database: None) -> Iterator[TestClient]:
-    with TestClient(app) as test_client:
-        yield test_client
-
-
-@pytest.fixture(autouse=True)
-def clean_greetings(migrated_database: None) -> Iterator[None]:
-    yield
-    with get_engine().begin() as conn:
-        conn.exec_driver_sql("DELETE FROM greetings")
 
 
 @pytest.fixture(autouse=True)

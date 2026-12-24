@@ -15,7 +15,7 @@ from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.db import get_session
+from sunfield.db import get_session
 from sunfield.models import (
     ClaimEvent,
     DeadLetter,

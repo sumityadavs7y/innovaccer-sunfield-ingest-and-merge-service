@@ -6,20 +6,19 @@
 # on start. Not named docker-compose.override.yml on purpose: Compose reads that
 # file automatically, and the EC2 deploy copies the repo and runs Compose too.
 services:
-  app:
+  sunfield:
     entrypoint:
       - sh
       - -c
       - >-
         alembic upgrade head &&
         exec uvicorn sunfield.app:app --host 0.0.0.0 --port 8000
-        --reload --reload-dir /app/sunfield --reload-dir /app/app
+        --reload --reload-dir /app/sunfield
         --proxy-headers --forwarded-allow-ips "*" --no-server-header --no-access-log
     environment:
       APP_ENV: development
       # The local token lives in .env (git-ignored). Every valid token reads the default tenant.
       API_TOKENS: '["${LOCAL_API_TOKEN}"]'
     volumes:
-      - ./app:/app/app:ro
       - ./sunfield:/app/sunfield:ro
       - ./alembic:/app/alembic:ro

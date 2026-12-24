@@ -23,7 +23,6 @@ ENV PATH="/opt/venv/bin:$PATH" \
 RUN groupadd --system app && useradd --system --gid app --home /app app
 
 COPY --from=deps /opt/venv /opt/venv
-COPY app ./app
 COPY sunfield ./sunfield
 COPY alembic ./alembic
 COPY alembic.ini ./
