@@ -6,6 +6,7 @@ from fastapi import FastAPI, Request, Response, status
 from pydantic import BaseModel
 
 from app.db import ping_database
+from sunfield.admin import router as admin_router
 from sunfield.api import router as member_router
 from sunfield.config import SunfieldSettings, get_sunfield_settings
 from sunfield.logging_setup import configure_logging
@@ -35,6 +36,7 @@ def create_app(settings: SunfieldSettings | None = None) -> FastAPI:
     )
     app.state.sunfield_settings = settings
     app.include_router(member_router)
+    app.include_router(admin_router)
 
     @app.middleware("http")
     async def log_request(request: Request, call_next):
