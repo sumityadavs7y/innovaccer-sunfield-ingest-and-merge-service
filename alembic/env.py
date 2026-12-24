@@ -3,6 +3,7 @@ from logging.config import fileConfig
 from sqlalchemy import engine_from_config, pool
 
 import app.models  # noqa: F401  (registers tables on Base.metadata)
+import sunfield.models  # noqa: F401  (registers Sunfield tables on Base.metadata)
 from alembic import context
 from app.config import get_settings
 from app.db import Base
