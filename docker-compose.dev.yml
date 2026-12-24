@@ -17,8 +17,8 @@ services:
         --proxy-headers --forwarded-allow-ips "*" --no-server-header
     environment:
       APP_ENV: development
-      # The local token lives in .env (git-ignored). Calls with it reach tenant "sunfield".
-      TENANT_TOKENS: '{"${LOCAL_API_TOKEN}":"sunfield"}'
+      # The local token lives in .env (git-ignored). Every valid token reads the default tenant.
+      API_TOKENS: '["${LOCAL_API_TOKEN}"]'
     volumes:
       - ./app:/app/app:ro
       - ./sunfield:/app/sunfield:ro

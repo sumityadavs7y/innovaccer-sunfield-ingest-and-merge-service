@@ -74,13 +74,13 @@ def _bearer(authorization: str | None) -> str | None:
     return token or None
 
 
-def _slug_for_token(token: str, mapping: dict[str, str]) -> str | None:
+def _token_is_valid(token: str, allowed: list[str]) -> bool:
     """Compare against every configured token in constant time, so timing does not reveal one."""
-    found: str | None = None
-    for known, slug in mapping.items():
+    valid = False
+    for known in allowed:
         if secrets.compare_digest(token.encode(), known.encode()):
-            found = slug
-    return found
+            valid = True
+    return valid
 
 
 def current_tenant(
@@ -88,17 +88,16 @@ def current_tenant(
     session: SessionDep,
     authorization: Annotated[str | None, Header()] = None,
 ) -> Tenant:
+    """A valid token reads the default tenant. The caller never chooses the tenant."""
+    settings = request.app.state.sunfield_settings
     token = _bearer(authorization)
-    slug = (
-        _slug_for_token(token, request.app.state.sunfield_settings.tenant_tokens) if token else None
-    )
-    if slug is None:
+    if token is None or not _token_is_valid(token, settings.api_tokens):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="missing or invalid token",
             headers={"WWW-Authenticate": "Bearer"},
         )
-    tenant = session.scalar(select(Tenant).where(Tenant.slug == slug))
+    tenant = session.scalar(select(Tenant).where(Tenant.slug == settings.tenant_id))
     if tenant is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="tenant has no data")
     return tenant

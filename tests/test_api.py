@@ -15,16 +15,12 @@ from sunfield.models import GoldenMember, Tenant
 ROOT = Path(__file__).resolve().parent.parent
 REAL_DATA = ROOT / "data"
 TOKEN = "test-token-sunfield-0123456789abcdef"
-OTHER_TOKEN = "test-token-other-0123456789abcdef"
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
 
 
 @pytest.fixture()
 def settings() -> SunfieldSettings:
-    return SunfieldSettings(
-        _env_file=None,
-        tenant_tokens={TOKEN: "sunfield", OTHER_TOKEN: "other-plan"},
-    )
+    return SunfieldSettings(_env_file=None, api_tokens=[TOKEN])
 
 
 @pytest.fixture()
@@ -98,7 +94,7 @@ def test_a_wrong_or_malformed_token_is_refused(client, loaded, header):
 
 
 def test_with_no_tokens_configured_nobody_gets_in(migrated_database, loaded):
-    closed = SunfieldSettings(_env_file=None, tenant_tokens={})
+    closed = SunfieldSettings(_env_file=None, api_tokens=[])
     with TestClient(create_app(closed)) as client:
         response = client.post(
             "/v1/members/lookup", json={"member_id": "SYN-M-645076"}, headers=AUTH
@@ -106,14 +102,29 @@ def test_with_no_tokens_configured_nobody_gets_in(migrated_database, loaded):
     assert response.status_code == 401
 
 
-def test_a_token_for_a_tenant_with_no_data_gets_404(client, loaded):
-    response = client.post(
-        "/v1/members/lookup",
-        json={"member_id": "SYN-M-645076"},
-        headers={"Authorization": f"Bearer {OTHER_TOKEN}"},
+def test_the_caller_cannot_choose_the_tenant(migrated_database, loaded):
+    """Another tenant's data is loaded, but the token only ever reads the default tenant."""
+    with Session(get_engine()) as session:
+        ingest_directory(session, "other-plan", REAL_DATA)
+        default_key = session.scalar(
+            select(GoldenMember.golden_key)
+            .join(Tenant, Tenant.id == GoldenMember.tenant_id)
+            .where(Tenant.slug == "sunfield", GoldenMember.golden_key != "")
+            .order_by(GoldenMember.golden_key)
+        )
+    settings = SunfieldSettings(_env_file=None, api_tokens=[TOKEN])
+    with TestClient(create_app(settings)) as client:
+        response = client.get("/v1/members", params={"limit": 200}, headers=AUTH)
+    keys = {item["golden_key"] for item in response.json()["items"]}
+    assert default_key in keys
+    other_keys = set(
+        Session(get_engine()).scalars(
+            select(GoldenMember.golden_key)
+            .join(Tenant, Tenant.id == GoldenMember.tenant_id)
+            .where(Tenant.slug == "other-plan")
+        )
     )
-    assert response.status_code == 404
-    assert response.json()["detail"] == "tenant has no data"
+    assert keys.isdisjoint(other_keys)
 
 
 # Member lookup

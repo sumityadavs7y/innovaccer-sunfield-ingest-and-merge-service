@@ -8,7 +8,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class SunfieldSettings(BaseSettings):
     """Sunfield-specific configuration. Database settings live in app.config.
 
-    Read from environment variables (or .env locally): TENANT_ID, DATA_DIR and TENANT_TOKENS.
+    Read from environment variables (or .env locally): TENANT_ID, DATA_DIR and API_TOKENS.
     """
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
@@ -22,11 +22,11 @@ class SunfieldSettings(BaseSettings):
         default=Path("data"),
         description="Folder holding the Sunfield export files for ingest.",
     )
-    tenant_tokens: dict[str, str] = Field(
-        default_factory=dict,
+    api_tokens: list[str] = Field(
+        default_factory=list,
         description=(
-            "JSON map of bearer token to tenant slug, e.g. "
-            '{"<random-token>": "sunfield"}. Empty means no one can call the API.'
+            'JSON list of bearer tokens allowed to call the API, e.g. ["<random-token>"]. '
+            "Empty means no one can call it. Every valid token reads the default tenant."
         ),
     )
 
