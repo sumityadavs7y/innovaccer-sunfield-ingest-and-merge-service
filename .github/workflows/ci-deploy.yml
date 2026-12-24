@@ -110,6 +110,7 @@ jobs:
           rsync -az --delete \
             --exclude '.git/' --exclude '.github/' --exclude '.env' --exclude '.env.*' \
             --exclude '*.pem' --exclude '.venv/' --exclude '__pycache__/' --exclude 'test.db' \
+            --exclude 'certs/' \
             ./ "hello-ec2:${APP_DIR}/"
 
       - name: Write production .env (secrets never enter the repo)
@@ -132,6 +133,22 @@ jobs:
             echo "TENANT_ID=sunfield"
             echo "API_TOKENS=${API_TOKENS:-[]}"
           } | ssh hello-ec2 "umask 077 && cat > '${APP_DIR}/.env'"
+
+      - name: Make the HTTPS certificate on the server (only if missing)
+        env:
+          EC2_HOST_NAME: ${{ secrets.EC2_HOST }}
+        run: |
+          set -euo pipefail
+          if [[ "${EC2_HOST_NAME}" =~ ^[0-9.]+$ ]]; then SAN="IP:${EC2_HOST_NAME}"; else SAN="DNS:${EC2_HOST_NAME}"; fi
+          ssh hello-ec2 "cd '${APP_DIR}' && mkdir -p certs && if [ ! -f certs/server.crt ]; then
+            openssl req -x509 -newkey rsa:2048 -nodes -days 825 \
+              -keyout certs/server.key -out certs/server.crt \
+              -subj '/CN=${EC2_HOST_NAME}' -addext 'subjectAltName=${SAN}' 2>/dev/null
+            chmod 600 certs/server.key
+            echo 'created self-signed certificate'
+          else
+            echo 'certificate exists; leaving it alone'
+          fi"
 
       - name: Deploy and wait for health
         run: |
