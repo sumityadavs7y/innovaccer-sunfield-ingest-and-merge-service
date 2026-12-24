@@ -1,16 +1,14 @@
 from datetime import UTC, datetime
-from pathlib import Path
 
-import pytest
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from sunfield.db.engine import get_engine
 from sunfield.db.models import GoldenMember, Tenant
 from sunfield.domain.priority import priority_key, worklist
 from sunfield.ingest import ingest_directory
+from tests.factories import REPO_ROOT
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = REPO_ROOT
 REAL_DATA = ROOT / "data"
 
 
@@ -77,12 +75,6 @@ def test_naive_and_aware_contact_times_compare_as_utc():
 
 
 # Against the database
-
-
-@pytest.fixture()
-def session() -> Session:
-    with Session(get_engine()) as db:
-        yield db
 
 
 def _tenant_id(session: Session, slug: str) -> int:

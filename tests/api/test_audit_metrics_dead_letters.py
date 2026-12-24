@@ -1,6 +1,4 @@
-import json
 import re
-from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -11,36 +9,12 @@ from sunfield.api.metrics import reset_requests
 from sunfield.db.engine import get_engine
 from sunfield.db.models import MergeAudit
 from sunfield.ingest import ingest_directory
+from tests.factories import REPO_ROOT, write_member_page
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = REPO_ROOT
 REAL_DATA = ROOT / "data"
 TOKEN = "test-token-stretch-0123456789abcdef"
 MEMBER = "SYN-M-579712"
-
-
-def _write_page(folder: Path, snapshot: str, **overrides) -> Path:
-    folder.mkdir(parents=True, exist_ok=True)
-    row = {
-        "member_id": MEMBER,
-        "first_name": "Thanh",
-        "last_name": "Ellsworth",
-        "sex": "M",
-        "birth_year": 1972,
-        "preferred_language": "en",
-        "phone": "(909) 555-0180",
-        "care_manager": "Chandra P.",
-        "risk_tier": 1,
-        "open_gaps": ["CBP", "GSD"],
-        "last_contact_at": None,
-        "last_contact_outcome": None,
-        "outreach_consent": "granted",
-        "deceased_date": None,
-    }
-    row.update(overrides)
-    (folder / "members_page_1.json").write_text(
-        json.dumps({"snapshot_date": snapshot, "page": 1, "data": [row]})
-    )
-    return folder
 
 
 @pytest.fixture()
@@ -61,11 +35,11 @@ def test_creating_members_writes_one_created_entry_each(migrated_database):
 
 def test_a_changed_field_is_audited_by_fingerprint_only(migrated_database, tmp_path):
     with Session(get_engine()) as session:
-        ingest_directory(session, "sunfield", _write_page(tmp_path / "old", "2026-12-01"))
+        ingest_directory(session, "sunfield", write_member_page(tmp_path / "old", "2026-12-01"))
         ingest_directory(
             session,
             "sunfield",
-            _write_page(tmp_path / "new", "2026-12-14", first_name="Thanh Q"),
+            write_member_page(tmp_path / "new", "2026-12-14", first_name="Thanh Q"),
         )
         updates = session.scalars(select(MergeAudit).where(MergeAudit.change == "updated")).all()
 
@@ -88,11 +62,11 @@ def test_reloading_unchanged_data_adds_no_audit_entries(migrated_database):
 
 def test_the_audit_endpoint_never_returns_values(client, migrated_database, tmp_path):
     with Session(get_engine()) as session:
-        ingest_directory(session, "sunfield", _write_page(tmp_path / "old", "2026-12-01"))
+        ingest_directory(session, "sunfield", write_member_page(tmp_path / "old", "2026-12-01"))
         ingest_directory(
             session,
             "sunfield",
-            _write_page(tmp_path / "new", "2026-12-14", first_name="Thanh Q"),
+            write_member_page(tmp_path / "new", "2026-12-14", first_name="Thanh Q"),
         )
 
     response = client.get("/admin/audit", params={"limit": 50})

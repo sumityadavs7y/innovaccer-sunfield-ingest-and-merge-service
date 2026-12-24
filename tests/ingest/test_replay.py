@@ -1,12 +1,9 @@
 import json
 import shutil
-from pathlib import Path
 
-import pytest
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from sunfield.db.engine import get_engine
 from sunfield.db.models import (
     ClaimEvent,
     DeadLetter,
@@ -18,8 +15,9 @@ from sunfield.db.models import (
 )
 from sunfield.domain.identity import resolve_identities
 from sunfield.ingest import ingest_directory
+from tests.factories import REPO_ROOT, write_member_page
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = REPO_ROOT
 REAL_DATA = ROOT / "data"
 VALUE_FIELDS = (
     "first_name",
@@ -36,12 +34,6 @@ VALUE_FIELDS = (
 )
 
 
-@pytest.fixture()
-def session():
-    with Session(get_engine()) as db:
-        yield db
-
-
 def _snapshot_of_golden(session: Session, tenant_slug: str) -> dict[str, dict]:
     rows = session.scalars(
         select(GoldenMember)
@@ -49,32 +41,6 @@ def _snapshot_of_golden(session: Session, tenant_slug: str) -> dict[str, dict]:
         .where(Tenant.slug == tenant_slug)
     )
     return {row.golden_key: {f: getattr(row, f) for f in VALUE_FIELDS} for row in rows}
-
-
-def _write_page(folder: Path, snapshot: str, **row_overrides) -> Path:
-    """A one-row export for SYN-M-579712 at the given snapshot."""
-    folder.mkdir(parents=True, exist_ok=True)
-    row = {
-        "member_id": "SYN-M-579712",
-        "first_name": "Thanh",
-        "last_name": "Ellsworth",
-        "sex": "M",
-        "birth_year": 1972,
-        "preferred_language": "en",
-        "phone": "(909) 555-0180",
-        "care_manager": "Chandra P.",
-        "risk_tier": 1,
-        "open_gaps": ["CBP", "GSD"],
-        "last_contact_at": None,
-        "last_contact_outcome": None,
-        "outreach_consent": "granted",
-        "deceased_date": None,
-    }
-    row.update(row_overrides)
-    page = {"snapshot_date": snapshot, "page": 1, "data": [row]}
-    path = folder / "members_page_1.json"
-    path.write_text(json.dumps(page))
-    return folder
 
 
 def test_reloading_the_real_exports_changes_no_values(session):
@@ -90,8 +56,8 @@ def test_reloading_the_real_exports_changes_no_values(session):
 
 
 def test_the_load_order_of_two_snapshots_does_not_change_the_result(session, tmp_path):
-    older = _write_page(tmp_path / "older", "2026-12-01", care_manager="Farouk S.")
-    newer = _write_page(tmp_path / "newer", "2026-12-14", care_manager="Chandra P.")
+    older = write_member_page(tmp_path / "older", "2026-12-01", care_manager="Farouk S.")
+    newer = write_member_page(tmp_path / "newer", "2026-12-14", care_manager="Chandra P.")
 
     # Same snapshots, loaded in opposite orders into two tenants.
     ingest_directory(session, "forward", older)
@@ -107,8 +73,8 @@ def test_the_load_order_of_two_snapshots_does_not_change_the_result(session, tmp
 
 
 def test_an_older_snapshot_loaded_last_does_not_overwrite_a_newer_one(session, tmp_path):
-    newer = _write_page(tmp_path / "newer", "2026-12-14", care_manager="Chandra P.")
-    older = _write_page(tmp_path / "older", "2026-12-01", care_manager="Farouk S.")
+    newer = write_member_page(tmp_path / "newer", "2026-12-14", care_manager="Chandra P.")
+    older = write_member_page(tmp_path / "older", "2026-12-01", care_manager="Farouk S.")
 
     ingest_directory(session, "sunfield", newer)
     result = ingest_directory(session, "sunfield", older)
@@ -119,8 +85,8 @@ def test_an_older_snapshot_loaded_last_does_not_overwrite_a_newer_one(session, t
 
 
 def test_a_later_revocation_updates_the_golden_record(session, tmp_path):
-    first = _write_page(tmp_path / "first", "2026-12-01", outreach_consent="granted")
-    second = _write_page(tmp_path / "second", "2026-12-14", outreach_consent="revoked")
+    first = write_member_page(tmp_path / "first", "2026-12-01", outreach_consent="granted")
+    second = write_member_page(tmp_path / "second", "2026-12-14", outreach_consent="revoked")
 
     ingest_directory(session, "sunfield", first)
     result = ingest_directory(session, "sunfield", second)
@@ -132,8 +98,8 @@ def test_a_later_revocation_updates_the_golden_record(session, tmp_path):
 
 
 def test_a_later_grant_does_not_undo_a_revocation(session, tmp_path):
-    revoked = _write_page(tmp_path / "revoked", "2026-12-01", outreach_consent="revoked")
-    granted = _write_page(tmp_path / "granted", "2026-12-14", outreach_consent="granted")
+    revoked = write_member_page(tmp_path / "revoked", "2026-12-01", outreach_consent="revoked")
+    granted = write_member_page(tmp_path / "granted", "2026-12-14", outreach_consent="granted")
 
     ingest_directory(session, "sunfield", revoked)
     ingest_directory(session, "sunfield", granted)
@@ -143,7 +109,7 @@ def test_a_later_grant_does_not_undo_a_revocation(session, tmp_path):
 
 
 def test_resolving_identities_after_a_merge_is_a_no_op(session, tmp_path):
-    folder = _write_page(tmp_path / "one", "2026-12-14")
+    folder = write_member_page(tmp_path / "one", "2026-12-14")
     ingest_directory(session, "sunfield", folder)
     tenant = session.scalar(select(Tenant).where(Tenant.slug == "sunfield"))
 

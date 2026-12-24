@@ -7,12 +7,12 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from sunfield.db.engine import get_engine
 from sunfield.db.models import GapClosure, GoldenMember, IdentityLink, Tenant
 from sunfield.domain.claims import ClaimFact, apply_closures, closing_claims
 from sunfield.ingest import ingest_directory
+from tests.factories import REPO_ROOT
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = REPO_ROOT
 REAL_DATA = ROOT / "data"
 SNAPSHOT = date(2026, 12, 14)
 
@@ -78,12 +78,6 @@ def test_a_closure_for_a_gap_the_member_does_not_have_changes_nothing():
 
 
 # Against the database
-
-
-@pytest.fixture()
-def session() -> Session:
-    with Session(get_engine()) as db:
-        yield db
 
 
 def _gaps(session: Session, tenant_slug: str, source_key: str) -> list[str]:

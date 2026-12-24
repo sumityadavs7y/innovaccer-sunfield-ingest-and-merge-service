@@ -1,5 +1,4 @@
 from collections.abc import Iterator
-from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -11,8 +10,9 @@ from sunfield.db.engine import get_engine
 from sunfield.db.models import GoldenMember, Tenant
 from sunfield.ingest import ingest_directory
 from sunfield.settings import SunfieldSettings
+from tests.factories import REPO_ROOT
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = REPO_ROOT
 REAL_DATA = ROOT / "data"
 TOKEN = "test-token-sunfield-0123456789abcdef"
 AUTH = {"Authorization": f"Bearer {TOKEN}"}

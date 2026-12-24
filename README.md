@@ -344,6 +344,11 @@ alembic/        migrations
 data/           synthetic export files
 deploy/         container entrypoint and nginx config (HTTP and HTTPS)
 docs/           the build brief
-tests/          tests
+tests/          the tests, in folders that mirror sunfield/:
+                domain/  the rules (validation, merge, identity, claims, eligibility, priority)
+                api/     the HTTP endpoints, admin, metrics, logs, tenant isolation, settings
+                db/      the schema and migrations
+                ingest/  the export loader, replay, and the command line
+                conftest.py (database and client fixtures), factories.py (test data builders)
 .github/        CI and deploy workflow
 ```

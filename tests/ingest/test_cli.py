@@ -1,12 +1,12 @@
 import json
-from pathlib import Path
 
 import pytest
 
 from sunfield.__main__ import main
 from sunfield.settings import get_sunfield_settings
+from tests.factories import REPO_ROOT
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = REPO_ROOT
 REAL_DATA = ROOT / "data"
 
 

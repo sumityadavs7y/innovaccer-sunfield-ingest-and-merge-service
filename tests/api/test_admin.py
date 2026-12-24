@@ -7,8 +7,9 @@ from sqlalchemy.orm import Session
 
 from sunfield.db.engine import get_engine
 from sunfield.ingest import ingest_directory
+from tests.factories import REPO_ROOT
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = REPO_ROOT
 REAL_DATA = ROOT / "data"
 
 

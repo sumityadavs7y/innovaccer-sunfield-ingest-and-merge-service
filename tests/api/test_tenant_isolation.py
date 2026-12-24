@@ -11,8 +11,9 @@ from sunfield.api.app import create_app
 from sunfield.db.engine import get_engine
 from sunfield.ingest import ingest_directory
 from sunfield.settings import SunfieldSettings
+from tests.factories import REPO_ROOT
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = REPO_ROOT
 REAL_DATA = ROOT / "data"
 TOKEN = "test-token-isolation-0123456789abcdef"
 AUTH = {"Authorization": f"Bearer {TOKEN}"}

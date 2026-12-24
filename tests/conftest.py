@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
 
 ROOT = Path(__file__).resolve().parent.parent
 TEST_DB_URL = os.environ.get("TEST_DATABASE_URL", f"sqlite:///{ROOT / 'test.db'}")
@@ -81,3 +82,10 @@ def make_client() -> Callable[..., TestClient]:
         return TestClient(create_app(settings))
 
     return _make
+
+
+@pytest.fixture()
+def session() -> Iterator[Session]:
+    """A database session for one test. Rows are cleaned up by clean_sunfield_tables."""
+    with Session(get_engine()) as db:
+        yield db

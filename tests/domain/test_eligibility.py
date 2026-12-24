@@ -1,10 +1,7 @@
-from pathlib import Path
-
 import pytest
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from sunfield.db.engine import get_engine
 from sunfield.db.models import GoldenMember, IdentityLink, Tenant
 from sunfield.domain.eligibility import (
     REASON_CONSENT_REVOKED,
@@ -17,8 +14,9 @@ from sunfield.domain.eligibility import (
     shared_phones,
 )
 from sunfield.ingest import ingest_directory
+from tests.factories import REPO_ROOT
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = REPO_ROOT
 REAL_DATA = ROOT / "data"
 
 
@@ -92,12 +90,6 @@ def test_shared_phones_counts_only_valid_numbers_on_more_than_one_member():
 
 
 # Against the database
-
-
-@pytest.fixture()
-def session() -> Session:
-    with Session(get_engine()) as db:
-        yield db
 
 
 def _member(session: Session, tenant_slug: str, source_key: str) -> GoldenMember:

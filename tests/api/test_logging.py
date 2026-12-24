@@ -1,6 +1,5 @@
 import json
 import logging
-from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -9,8 +8,9 @@ from sqlalchemy.orm import Session
 from sunfield.db.engine import get_engine
 from sunfield.ingest import ingest_directory
 from sunfield.logging_setup import JsonFormatter, configure_logging
+from tests.factories import REPO_ROOT
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = REPO_ROOT
 REAL_DATA = ROOT / "data"
 TOKEN = "test-token-logs-0123456789abcdef"
 AUTH = {"Authorization": f"Bearer {TOKEN}"}

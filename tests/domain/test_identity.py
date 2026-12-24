@@ -1,26 +1,17 @@
-from pathlib import Path
-
-import pytest
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from sunfield.db.engine import get_engine
 from sunfield.db.models import DeadLetter, GoldenMember, IdentityLink, MemberObservation, Tenant
 from sunfield.domain.identity import RULE_SOURCE_MEMBER_ID, golden_key_for, resolve_identities
 from sunfield.ingest import ingest_directory
+from tests.factories import REPO_ROOT
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = REPO_ROOT
 REAL_DATA = ROOT / "data"
 
 # Same surname and birth year, different member IDs. The brief says do not merge them.
 SAME_NAME_PAIR_ONE = ("SYN-M-786384", "SYN-M-664595")
 SAME_NAME_PAIR_TWO = ("SYN-M-259723", "SYN-M-774828")
-
-
-@pytest.fixture()
-def session() -> Session:
-    with Session(get_engine()) as db:
-        yield db
 
 
 def _golden_for(session: Session, tenant_slug: str, source_key: str) -> GoldenMember | None:

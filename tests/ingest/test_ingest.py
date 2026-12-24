@@ -1,13 +1,10 @@
 import json
 import shutil
-from collections.abc import Iterator
 from pathlib import Path
 
-import pytest
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from sunfield.db.engine import get_engine
 from sunfield.db.models import (
     ClaimEvent,
     DeadLetter,
@@ -16,15 +13,10 @@ from sunfield.db.models import (
     Tenant,
 )
 from sunfield.ingest import ingest_directory
+from tests.factories import REPO_ROOT
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = REPO_ROOT
 REAL_DATA = ROOT / "data"
-
-
-@pytest.fixture()
-def session() -> Iterator[Session]:
-    with Session(get_engine()) as db:
-        yield db
 
 
 def _count(session: Session, model, **filters) -> int:

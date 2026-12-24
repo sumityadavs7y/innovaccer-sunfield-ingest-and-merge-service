@@ -3,27 +3,18 @@ from datetime import date
 import pytest
 
 from sunfield.domain.validation import RowRejected, validate_claim, validate_member
+from tests.factories import member_row
 
 SNAPSHOT = date(2026, 12, 14)
 
 
 def member(**overrides):
-    row = {
-        "member_id": "SYN-M-579712",
-        "first_name": "Thanh",
-        "last_name": "Ellsworth",
-        "sex": "M",
-        "birth_year": 1972,
-        "preferred_language": "en",
-        "phone": "(909) 555-0180",
-        "care_manager": "Chandra P.",
-        "risk_tier": 1,
-        "open_gaps": ["CBP", "GSD"],
-        "last_contact_at": "2026-11-21T18:27:00Z",
-        "last_contact_outcome": "voicemail",
-        "outreach_consent": "revoked",
-        "deceased_date": None,
-    }
+    """A member who revoked consent and was last reached by voicemail, for validation cases."""
+    row = member_row(
+        outreach_consent="revoked",
+        last_contact_at="2026-11-21T18:27:00Z",
+        last_contact_outcome="voicemail",
+    )
     row.update(overrides)
     return row
 
