@@ -1,14 +1,17 @@
 import logging
+import time
 from typing import Literal
 
-from fastapi import FastAPI, Response, status
+from fastapi import FastAPI, Request, Response, status
 from pydantic import BaseModel
 
 from app.db import ping_database
 from sunfield.api import router as member_router
 from sunfield.config import SunfieldSettings, get_sunfield_settings
+from sunfield.logging_setup import configure_logging
 
 logger = logging.getLogger("sunfield")
+access_log = logging.getLogger("sunfield.access")
 
 
 class HealthResponse(BaseModel):
@@ -22,6 +25,7 @@ class ReadyResponse(BaseModel):
 
 def create_app(settings: SunfieldSettings | None = None) -> FastAPI:
     """Build the Sunfield API. Kept as a factory so tests can pass their own settings."""
+    configure_logging()
     settings = settings or get_sunfield_settings()
     app = FastAPI(
         title="Sunfield ingest-and-merge",
@@ -31,6 +35,27 @@ def create_app(settings: SunfieldSettings | None = None) -> FastAPI:
     )
     app.state.sunfield_settings = settings
     app.include_router(member_router)
+
+    @app.middleware("http")
+    async def log_request(request: Request, call_next):
+        """One line per request: method, route template, status and duration.
+
+        The raw URL, query string, headers and body are never logged. The route template
+        has no IDs in it, so the log cannot carry them.
+        """
+        started = time.perf_counter()
+        response = await call_next(request)
+        route = request.scope.get("route")
+        access_log.info(
+            "request",
+            extra={
+                "method": request.method,
+                "route": route.path if route is not None else "unmatched",
+                "status_code": response.status_code,
+                "duration_ms": round((time.perf_counter() - started) * 1000, 1),
+            },
+        )
+        return response
 
     @app.get("/health", response_model=HealthResponse)
     def health() -> HealthResponse:
@@ -42,11 +67,11 @@ def create_app(settings: SunfieldSettings | None = None) -> FastAPI:
         """Readiness: the database answers. Returns 503 otherwise."""
         if ping_database():
             return ReadyResponse(status="ready", database="up")
-        logger.warning("readiness failed: database unreachable")
+        logger.warning("readiness_failed")
         response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
         return ReadyResponse(status="not ready", database="down")
 
-    logger.info("sunfield app created tenant=%s", settings.tenant_id)
+    logger.info("app_created")
     return app
 
 

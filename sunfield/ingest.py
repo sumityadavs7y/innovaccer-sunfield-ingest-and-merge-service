@@ -255,7 +255,9 @@ def ingest_directory(session: Session, tenant_slug: str, data_dir: Path) -> Inge
         failed = _failed_run(tenant_id, str(error))
         session.add(failed)
         session.commit()
-        logger.warning("ingest failed run_id=%s code=%s", failed.id, failed.error_code)
+        logger.warning(
+            "ingest_failed", extra={"run_id": failed.id, "error_code": failed.error_code}
+        )
         return IngestResult(run=failed)
     except Exception as error:
         session.rollback()
@@ -263,7 +265,10 @@ def ingest_directory(session: Session, tenant_slug: str, data_dir: Path) -> Inge
         session.add(failed)
         session.commit()
         # Log the exception type only. Its message can contain row values.
-        logger.error("ingest crashed run_id=%s error=%s", failed.id, type(error).__name__)
+        logger.error(
+            "ingest_crashed",
+            extra={"run_id": failed.id, "error_type": type(error).__name__},
+        )
         return IngestResult(run=failed)
 
     run.status = "succeeded"
@@ -278,10 +283,17 @@ def ingest_directory(session: Session, tenant_slug: str, data_dir: Path) -> Inge
     run.golden_updated = identity.golden_updated
     session.commit()
     logger.info(
-        "ingest succeeded run_id=%s loaded=%s skipped=%s added=%s",
-        run.id,
-        run.files_loaded,
-        run.files_skipped,
-        run.observations_added + run.claims_added,
+        "ingest_succeeded",
+        extra={
+            "run_id": run.id,
+            "files_loaded": run.files_loaded,
+            "files_skipped": run.files_skipped,
+            "observations_added": run.observations_added,
+            "claims_added": run.claims_added,
+            "dead_lettered": run.dead_lettered,
+            "duplicates_skipped": run.duplicates_skipped,
+            "golden_created": run.golden_created,
+            "golden_updated": run.golden_updated,
+        },
     )
     return IngestResult(run=run, files=reports, identity=identity)
