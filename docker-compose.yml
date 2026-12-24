@@ -1,0 +1,71 @@
+name: hello
+
+# Cap every service's json-file log so a long-running host cannot fill its disk.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    logging: *default-logging
+    env_file: .env
+    environment:
+      POSTGRES_DB: ${DB_NAME:-hello}
+      POSTGRES_USER: ${DB_USER:-hello}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-hello} -d ${DB_NAME:-hello}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks: [internal]
+
+  app:
+    build: .
+    image: hello-fastapi:latest
+    restart: unless-stopped
+    logging: *default-logging
+    env_file: .env
+    environment:
+      APP_ENV: production
+      PORT: 8000
+      DATABASE_URL: postgresql+psycopg://${DB_USER:-hello}:${DB_PASSWORD}@db:5432/${DB_NAME:-hello}
+      FORWARDED_ALLOW_IPS: "*"
+    depends_on:
+      db:
+        condition: service_healthy
+    # Not published to the host: only nginx on the internal network can reach it.
+    expose: ["8000"]
+    networks: [internal]
+
+  nginx:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    logging: *default-logging
+    ports:
+      - "80:80"
+    volumes:
+      - ./deploy/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - app
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    networks: [internal]
+
+volumes:
+  postgres_data:
+
+networks:
+  internal:
+    driver: bridge
