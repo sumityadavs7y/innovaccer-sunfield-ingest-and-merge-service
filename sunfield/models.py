@@ -106,6 +106,7 @@ class IdentityLink(Base):
     tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id"), index=True)
     source_key: Mapped[str] = mapped_column(String(32))
     golden_member_id: Mapped[int] = mapped_column(ForeignKey("golden_members.id"), index=True)
+    rule: Mapped[str] = mapped_column(String(32), server_default="source_member_id")
     linked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
 
 

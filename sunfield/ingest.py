@@ -15,6 +15,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from sunfield.identity import IdentityReport, resolve_identities
 from sunfield.models import (
     ClaimEvent,
     DeadLetter,
@@ -47,6 +48,7 @@ class FileReport:
 class IngestResult:
     run: IngestRun
     files: list[FileReport] = field(default_factory=list)
+    identity: IdentityReport = field(default_factory=IdentityReport)
 
 
 def _sha256(data: bytes) -> str:
@@ -200,6 +202,7 @@ def ingest_directory(session: Session, tenant_slug: str, data_dir: Path) -> Inge
         )
         for path, kind in _discover(data_dir):
             reports.append(_load_file(session, run, tenant, path, kind, existing_claim_hashes))
+        identity = resolve_identities(session, tenant, tenant_slug)
     except FileStructureError as error:
         session.rollback()
         failed = IngestRun(
@@ -218,4 +221,4 @@ def ingest_directory(session: Session, tenant_slug: str, data_dir: Path) -> Inge
     run.claims_seen = sum(r.accepted for r in reports if r.kind == "claims")
     run.rejected = sum(r.rejected for r in reports)
     session.commit()
-    return IngestResult(run=run, files=reports)
+    return IngestResult(run=run, files=reports, identity=identity)

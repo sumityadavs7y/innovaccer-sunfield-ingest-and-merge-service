@@ -46,3 +46,34 @@ def clean_greetings(migrated_database: None) -> Iterator[None]:
     yield
     with get_engine().begin() as conn:
         conn.exec_driver_sql("DELETE FROM greetings")
+
+
+@pytest.fixture(autouse=True)
+def clean_sunfield_tables(migrated_database: None) -> Iterator[None]:
+    """Empty the Sunfield tables after every test, children before parents."""
+    yield
+    from sunfield.models import (
+        ClaimEvent,
+        DeadLetter,
+        GoldenMember,
+        IdentityLink,
+        IngestRun,
+        MemberObservation,
+        Outcome,
+        SourceFile,
+        Tenant,
+    )
+
+    with get_engine().begin() as conn:
+        for model in (
+            DeadLetter,
+            ClaimEvent,
+            Outcome,
+            IdentityLink,
+            GoldenMember,
+            MemberObservation,
+            SourceFile,
+            IngestRun,
+            Tenant,
+        ):
+            conn.execute(model.__table__.delete())

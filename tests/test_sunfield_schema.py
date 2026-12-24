@@ -1,4 +1,3 @@
-from collections.abc import Iterator
 from datetime import UTC, date, datetime
 
 import pytest
@@ -33,25 +32,6 @@ SUNFIELD_TABLES = {
     "dead_letters",
 }
 NOW = datetime(2026, 12, 14, 12, 0, tzinfo=UTC)
-
-
-@pytest.fixture(autouse=True)
-def clean_sunfield_tables(migrated_database: None) -> Iterator[None]:
-    yield
-    with Session(get_engine()) as session:
-        for model in (
-            DeadLetter,
-            ClaimEvent,
-            Outcome,
-            IdentityLink,
-            GoldenMember,
-            MemberObservation,
-            SourceFile,
-            IngestRun,
-            Tenant,
-        ):
-            session.query(model).delete()
-        session.commit()
 
 
 def _tenant(session: Session, slug: str) -> Tenant:

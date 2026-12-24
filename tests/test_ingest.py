@@ -12,36 +12,13 @@ from sunfield.ingest import ingest_directory
 from sunfield.models import (
     ClaimEvent,
     DeadLetter,
-    GoldenMember,
-    IdentityLink,
-    IngestRun,
     MemberObservation,
-    Outcome,
     SourceFile,
     Tenant,
 )
 
 ROOT = Path(__file__).resolve().parent.parent
 REAL_DATA = ROOT / "data"
-
-
-@pytest.fixture(autouse=True)
-def clean_sunfield_tables(migrated_database: None) -> Iterator[None]:
-    yield
-    with Session(get_engine()) as session:
-        for model in (
-            DeadLetter,
-            ClaimEvent,
-            Outcome,
-            IdentityLink,
-            GoldenMember,
-            MemberObservation,
-            SourceFile,
-            IngestRun,
-            Tenant,
-        ):
-            session.query(model).delete()
-        session.commit()
 
 
 @pytest.fixture()
