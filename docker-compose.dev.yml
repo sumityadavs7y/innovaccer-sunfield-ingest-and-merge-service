@@ -1,0 +1,23 @@
+# Local development only. Load it with the base file:
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
+#
+# The app code is mounted from the host and uvicorn reloads when a file changes,
+# so saving a file updates the running app without a rebuild. Migrations still run
+# on start. Not named docker-compose.override.yml on purpose: Compose reads that
+# file automatically, and the EC2 deploy copies the repo and runs Compose too.
+services:
+  app:
+    entrypoint:
+      - sh
+      - -c
+      - >-
+        alembic upgrade head &&
+        exec uvicorn app.main:app --host 0.0.0.0 --port 8000
+        --reload --reload-dir /app/app --reload-dir /app/sunfield
+        --proxy-headers --forwarded-allow-ips "*" --no-server-header
+    environment:
+      APP_ENV: development
+    volumes:
+      - ./app:/app/app:ro
+      - ./sunfield:/app/sunfield:ro
+      - ./alembic:/app/alembic:ro
