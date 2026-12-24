@@ -17,6 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from sunfield.claims import ClaimFact, apply_closures, closing_claims, sync_closures
+from sunfield.eligibility import refresh_eligibility
 from sunfield.merge import Candidate, merge_candidates
 from sunfield.models import (
     ClaimEvent,
@@ -38,6 +39,7 @@ class IdentityReport:
     golden_updated: int = 0
     links_created: int = 0
     gap_closures_changed: int = 0
+    eligibility_changed: int = 0
 
 
 def golden_key_for(tenant_slug: str, source_key: str) -> str:
@@ -132,4 +134,5 @@ def resolve_identities(session: Session, tenant: Tenant, tenant_slug: str) -> Id
             report.golden_updated += 1
 
     session.flush()
+    report.eligibility_changed = refresh_eligibility(session, tenant.id)
     return report

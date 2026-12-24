@@ -7,7 +7,7 @@ tenant_id, so the same source key can exist in two tenants without colliding.
 from datetime import UTC, date, datetime
 from typing import Any
 
-from sqlalchemy import JSON, Date, DateTime, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy import JSON, Boolean, Date, DateTime, ForeignKey, Integer, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -102,6 +102,8 @@ class GoldenMember(Base):
     outreach_consent: Mapped[str] = mapped_column(String(16))  # granted | revoked | unknown
     deceased_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     source_snapshot_date: Mapped[date] = mapped_column(Date)
+    outreach_eligible: Mapped[bool] = mapped_column(Boolean, default=False)
+    eligibility_reasons: Mapped[list[str]] = mapped_column(JSON, default=list)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
 
 
