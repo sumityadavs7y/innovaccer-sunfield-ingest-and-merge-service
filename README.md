@@ -120,8 +120,9 @@ Secrets stay in `.env` (git-ignored) or the server's environment. Nothing secret
 2. **Build** the image, so a broken Dockerfile fails before deploy.
 3. **Deploy** on pushes to `main` only. The job copies the repo to the server, writes the
    server's `.env`, makes the HTTPS certificate if it is missing, runs
-   `docker compose up -d --build --remove-orphans`, and waits for `/health` and `/ready`.
-   It then checks HTTPS and runs the ingest job. Deploys are queued, never cancelled midway.
+   `docker compose up -d --build --remove-orphans`, and waits for `/health` on port 80.
+   It then checks `/ready` over HTTPS on port 443, which fails if the database is down, and
+   runs the ingest job. Deploys are queued, never cancelled midway.
 
 ### GitHub configuration
 

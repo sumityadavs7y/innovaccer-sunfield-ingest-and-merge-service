@@ -157,7 +157,10 @@ jobs:
           for i in $(seq 1 30); do
             if ssh hello-ec2 "curl -fsS http://127.0.0.1/health" >/dev/null 2>&1; then
               echo "Healthy after ${i} checks"
-              ssh hello-ec2 "curl -fsS http://127.0.0.1/ready"
+              # HTTPS, not port 80: port 80 redirects everything but /health, so a
+              # plain-HTTP probe of /ready would get a 301 and pass without checking.
+              # -f makes a 503 (database down) fail the step. -k: self-signed certificate.
+              ssh hello-ec2 "curl -fsSk https://127.0.0.1/ready"
               exit 0
             fi
             sleep 5
