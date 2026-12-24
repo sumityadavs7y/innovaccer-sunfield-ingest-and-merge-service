@@ -1,54 +1,241 @@
-def test_hello_world(client):
-    response = client.get("/")
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.db import get_engine
+from sunfield.app import create_app
+from sunfield.config import SunfieldSettings
+from sunfield.ingest import ingest_directory
+from sunfield.models import GoldenMember, Tenant
+
+ROOT = Path(__file__).resolve().parent.parent
+REAL_DATA = ROOT / "data"
+TOKEN = "test-token-sunfield-0123456789abcdef"
+OTHER_TOKEN = "test-token-other-0123456789abcdef"
+AUTH = {"Authorization": f"Bearer {TOKEN}"}
+
+
+@pytest.fixture()
+def settings() -> SunfieldSettings:
+    return SunfieldSettings(
+        _env_file=None,
+        tenant_tokens={TOKEN: "sunfield", OTHER_TOKEN: "other-plan"},
+    )
+
+
+@pytest.fixture()
+def client(settings: SunfieldSettings, migrated_database: None) -> Iterator[TestClient]:
+    with TestClient(create_app(settings)) as test_client:
+        yield test_client
+
+
+@pytest.fixture()
+def loaded(migrated_database: None) -> None:
+    with Session(get_engine()) as session:
+        ingest_directory(session, "sunfield", REAL_DATA)
+
+
+def _db_members(manager: str, gap: str | None = None) -> int:
+    """How many members this manager has, optionally with an open gap. Read from the DB."""
+    with Session(get_engine()) as session:
+        tenant = session.scalar(select(Tenant).where(Tenant.slug == "sunfield"))
+        members = session.scalars(
+            select(GoldenMember).where(
+                GoldenMember.tenant_id == tenant.id, GoldenMember.care_manager == manager
+            )
+        ).all()
+        return sum(1 for m in members if gap is None or gap in m.open_gaps)
+
+
+def _db_worklist_size(manager: str) -> int:
+    """Eligible members with at least one open gap for this manager. Read from the DB."""
+    with Session(get_engine()) as session:
+        tenant = session.scalar(select(Tenant).where(Tenant.slug == "sunfield"))
+        members = session.scalars(
+            select(GoldenMember).where(
+                GoldenMember.tenant_id == tenant.id,
+                GoldenMember.care_manager == manager,
+                GoldenMember.outreach_eligible.is_(True),
+            )
+        ).all()
+        return sum(1 for m in members if m.open_gaps)
+
+
+# Authentication and tenancy
+
+
+def test_health_and_readiness_need_no_token(client):
+    assert client.get("/health").status_code == 200
+    assert client.get("/ready").status_code == 200
+
+
+def test_a_request_without_a_token_is_refused(client, loaded):
+    response = client.post("/v1/members/lookup", json={"member_id": "SYN-M-645076"})
+    assert response.status_code == 401
+    assert response.headers["WWW-Authenticate"] == "Bearer"
+
+
+@pytest.mark.parametrize(
+    "header",
+    [
+        "Bearer wrong-token-value-that-is-not-configured",
+        "Basic dGVzdDp0ZXN0",
+        "Bearer ",
+        TOKEN,
+    ],
+)
+def test_a_wrong_or_malformed_token_is_refused(client, loaded, header):
+    response = client.post(
+        "/v1/members/lookup",
+        json={"member_id": "SYN-M-645076"},
+        headers={"Authorization": header},
+    )
+    assert response.status_code == 401
+
+
+def test_with_no_tokens_configured_nobody_gets_in(migrated_database, loaded):
+    closed = SunfieldSettings(_env_file=None, tenant_tokens={})
+    with TestClient(create_app(closed)) as client:
+        response = client.post(
+            "/v1/members/lookup", json={"member_id": "SYN-M-645076"}, headers=AUTH
+        )
+    assert response.status_code == 401
+
+
+def test_a_token_for_a_tenant_with_no_data_gets_404(client, loaded):
+    response = client.post(
+        "/v1/members/lookup",
+        json={"member_id": "SYN-M-645076"},
+        headers={"Authorization": f"Bearer {OTHER_TOKEN}"},
+    )
+    assert response.status_code == 404
+    assert response.json()["detail"] == "tenant has no data"
+
+
+# Member lookup
+
+
+def test_lookup_returns_an_eligible_member_with_a_phone(client, loaded):
+    response = client.post("/v1/members/lookup", json={"member_id": "SYN-M-645076"}, headers=AUTH)
+
     assert response.status_code == 200
-    assert response.json() == {"message": "Hello, World!"}
+    body = response.json()
+    assert body["member_id"] == "SYN-M-645076"
+    assert body["outreach_eligible"] is True
+    assert body["phone"] is not None
+    assert body["eligibility_reasons"] == []
 
 
-def test_health_is_liveness_only(client):
-    response = client.get("/health")
+def test_lookup_hides_the_phone_and_explains_when_not_eligible(client, loaded):
+    response = client.post("/v1/members/lookup", json={"member_id": "SYN-M-579712"}, headers=AUTH)
+
+    body = response.json()
     assert response.status_code == 200
-    assert response.json() == {"status": "ok"}
+    assert body["outreach_eligible"] is False
+    assert body["phone"] is None
+    assert body["eligibility_reasons"] == ["consent_revoked", "phone_shared_needs_review"]
 
 
-def test_ready_reports_database_up(client):
-    response = client.get("/ready")
-    assert response.status_code == 200
-    assert response.json() == {"status": "ready", "database": "up"}
+def test_lookup_of_an_unknown_member_is_404(client, loaded):
+    response = client.post("/v1/members/lookup", json={"member_id": "SYN-M-000001"}, headers=AUTH)
+    assert response.status_code == 404
 
 
-def test_create_and_list_greetings(client):
-    created = client.post("/greetings", json={"name": "  Ada  "})
-    assert created.status_code == 201
-    body = created.json()
-    assert body["name"] == "Ada"
-    assert isinstance(body["id"], int)
-
-    listed = client.get("/greetings")
-    assert listed.status_code == 200
-    assert [g["id"] for g in listed.json()] == [body["id"]]
-
-
-def test_list_is_newest_first(client):
-    first = client.post("/greetings", json={"name": "first"}).json()
-    second = client.post("/greetings", json={"name": "second"}).json()
-    ids = [g["id"] for g in client.get("/greetings").json()]
-    assert ids == [second["id"], first["id"]]
-
-
-def test_blank_name_is_rejected(client):
-    response = client.post("/greetings", json={"name": ""})
+def test_lookup_rejects_a_malformed_id(client, loaded):
+    response = client.post("/v1/members/lookup", json={"member_id": "not-an-id"}, headers=AUTH)
     assert response.status_code == 422
 
 
-def test_name_longer_than_column_is_rejected(client):
-    response = client.post("/greetings", json={"name": "x" * 101})
-    assert response.status_code == 422
+def test_a_member_id_in_the_path_is_not_routed(client, loaded):
+    response = client.get("/v1/members/SYN-M-645076", headers=AUTH)
+    assert response.status_code == 404
 
 
-def test_limit_out_of_range_is_rejected(client):
-    assert client.get("/greetings?limit=0").status_code == 422
-    assert client.get("/greetings?limit=101").status_code == 422
+# Search
 
 
-def test_unknown_route_returns_404(client):
-    assert client.get("/does-not-exist").status_code == 404
+def test_search_by_care_manager_returns_only_that_managers_members(client, loaded):
+    response = client.get("/v1/members", params={"care_manager": "Chandra P."}, headers=AUTH)
+
+    body = response.json()
+    assert response.status_code == 200
+    assert body["items"]
+    assert all(item["care_manager"] == "Chandra P." for item in body["items"])
+    assert len(body["items"]) == _db_members("Chandra P.")
+
+
+def test_search_by_open_gap_returns_only_members_with_that_gap(client, loaded):
+    response = client.get(
+        "/v1/members", params={"care_manager": "Chandra P.", "open_gap": "GSD"}, headers=AUTH
+    )
+
+    items = response.json()["items"]
+    assert items
+    assert all("GSD" in item["open_gaps"] for item in items)
+    assert len(items) == _db_members("Chandra P.", "GSD")
+
+
+def test_search_pages_do_not_overlap_and_keep_their_order(client, loaded):
+    first = client.get("/v1/members", params={"limit": 3, "offset": 0}, headers=AUTH).json()
+    second = client.get("/v1/members", params={"limit": 3, "offset": 3}, headers=AUTH).json()
+
+    first_keys = [i["golden_key"] for i in first["items"]]
+    second_keys = [i["golden_key"] for i in second["items"]]
+    assert len(first_keys) == 3 and len(second_keys) == 3
+    assert set(first_keys).isdisjoint(second_keys)
+    assert first_keys == sorted(first_keys)
+
+
+def test_search_hides_phones_of_members_who_are_not_eligible(client, loaded):
+    items = client.get("/v1/members", params={"limit": 200}, headers=AUTH).json()["items"]
+    assert items
+    for item in items:
+        if not item["outreach_eligible"]:
+            assert item["phone"] is None
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"limit": 0},
+        {"limit": 201},
+        {"offset": -1},
+        {"open_gap": "HBA1C"},
+        {"care_manager": ""},
+    ],
+)
+def test_search_rejects_out_of_range_input(client, loaded, params):
+    assert client.get("/v1/members", params=params, headers=AUTH).status_code == 422
+
+
+# Worklist
+
+
+def test_the_worklist_is_ranked_from_one_and_only_holds_eligible_members(client, loaded):
+    response = client.get("/v1/worklist", params={"care_manager": "Chandra P."}, headers=AUTH)
+
+    body = response.json()
+    assert response.status_code == 200
+    assert body["care_manager"] == "Chandra P."
+    ranks = [entry["rank"] for entry in body["items"]]
+    assert ranks == list(range(1, len(ranks) + 1))
+    assert ranks
+    assert len(ranks) == _db_worklist_size("Chandra P.")
+    for entry in body["items"]:
+        assert entry["member"]["outreach_eligible"] is True
+        assert entry["member"]["phone"] is not None
+        assert entry["member"]["open_gaps"]
+
+
+def test_an_unknown_care_manager_gets_an_empty_worklist(client, loaded):
+    response = client.get("/v1/worklist", params={"care_manager": "Nobody X."}, headers=AUTH)
+    assert response.status_code == 200
+    assert response.json()["items"] == []
+
+
+def test_the_worklist_needs_a_care_manager(client, loaded):
+    assert client.get("/v1/worklist", headers=AUTH).status_code == 422

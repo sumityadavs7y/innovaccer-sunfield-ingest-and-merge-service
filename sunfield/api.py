@@ -1,0 +1,198 @@
+"""The Sunfield member API. Every route is scoped to the tenant that the bearer token maps to.
+
+Member IDs never appear in a URL. Lookup takes the ID in a JSON body. Search and the worklist
+take only a care manager name and a gap code in the query string.
+"""
+
+import secrets
+from datetime import date, datetime
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.db import get_session
+from sunfield.models import GoldenMember, IdentityLink, Tenant
+from sunfield.priority import worklist as ranked_worklist
+from sunfield.validation import MEMBER_ID_PATTERN
+
+router = APIRouter(prefix="/v1")
+SessionDep = Annotated[Session, Depends(get_session)]
+GapCode = Literal["GSD", "CBP"]
+
+
+class MemberOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    golden_key: str
+    member_id: str
+    first_name: str
+    last_name: str
+    sex: str
+    birth_year: int
+    preferred_language: str
+    care_manager: str
+    risk_tier: int
+    open_gaps: list[str]
+    last_contact_at: datetime | None
+    last_contact_outcome: str | None
+    outreach_consent: str
+    deceased_date: date | None
+    outreach_eligible: bool
+    eligibility_reasons: list[str]
+    phone: str | None = Field(
+        default=None, description="Shown only when the member is eligible for outreach."
+    )
+
+
+class LookupIn(BaseModel):
+    member_id: str = Field(pattern=MEMBER_ID_PATTERN)
+
+
+class SearchOut(BaseModel):
+    items: list[MemberOut]
+    limit: int
+    offset: int
+
+
+class WorklistEntryOut(BaseModel):
+    rank: int
+    member: MemberOut
+
+
+class WorklistOut(BaseModel):
+    care_manager: str
+    items: list[WorklistEntryOut]
+
+
+def _bearer(authorization: str | None) -> str | None:
+    if not authorization or not authorization.startswith("Bearer "):
+        return None
+    token = authorization.removeprefix("Bearer ").strip()
+    return token or None
+
+
+def _slug_for_token(token: str, mapping: dict[str, str]) -> str | None:
+    """Compare against every configured token in constant time, so timing does not reveal one."""
+    found: str | None = None
+    for known, slug in mapping.items():
+        if secrets.compare_digest(token.encode(), known.encode()):
+            found = slug
+    return found
+
+
+def current_tenant(
+    request: Request,
+    session: SessionDep,
+    authorization: Annotated[str | None, Header()] = None,
+) -> Tenant:
+    token = _bearer(authorization)
+    slug = (
+        _slug_for_token(token, request.app.state.sunfield_settings.tenant_tokens) if token else None
+    )
+    if slug is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="missing or invalid token",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    tenant = session.scalar(select(Tenant).where(Tenant.slug == slug))
+    if tenant is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="tenant has no data")
+    return tenant
+
+
+TenantDep = Annotated[Tenant, Depends(current_tenant)]
+
+
+def _source_keys(session: Session, tenant_id: int, golden_ids: list[int]) -> dict[int, str]:
+    if not golden_ids:
+        return {}
+    rows = session.execute(
+        select(IdentityLink.golden_member_id, IdentityLink.source_key).where(
+            IdentityLink.tenant_id == tenant_id, IdentityLink.golden_member_id.in_(golden_ids)
+        )
+    ).all()
+    return {golden_id: source_key for golden_id, source_key in rows}
+
+
+def _member_out(member: GoldenMember, source_key: str) -> MemberOut:
+    return MemberOut(
+        golden_key=member.golden_key,
+        member_id=source_key,
+        first_name=member.first_name,
+        last_name=member.last_name,
+        sex=member.sex,
+        birth_year=member.birth_year,
+        preferred_language=member.preferred_language,
+        care_manager=member.care_manager,
+        risk_tier=member.risk_tier,
+        open_gaps=list(member.open_gaps),
+        last_contact_at=member.last_contact_at,
+        last_contact_outcome=member.last_contact_outcome,
+        outreach_consent=member.outreach_consent,
+        deceased_date=member.deceased_date,
+        outreach_eligible=member.outreach_eligible,
+        eligibility_reasons=list(member.eligibility_reasons),
+        phone=member.phone if member.outreach_eligible else None,
+    )
+
+
+@router.post("/members/lookup", response_model=MemberOut)
+def lookup_member(payload: LookupIn, tenant: TenantDep, session: SessionDep) -> MemberOut:
+    link = session.scalar(
+        select(IdentityLink).where(
+            IdentityLink.tenant_id == tenant.id, IdentityLink.source_key == payload.member_id
+        )
+    )
+    if link is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="member not found")
+    member = session.get(GoldenMember, link.golden_member_id)
+    return _member_out(member, payload.member_id)
+
+
+@router.get("/members", response_model=SearchOut)
+def search_members(
+    tenant: TenantDep,
+    session: SessionDep,
+    care_manager: Annotated[str | None, Query(min_length=1, max_length=100)] = None,
+    open_gap: GapCode | None = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> SearchOut:
+    query = select(GoldenMember).where(GoldenMember.tenant_id == tenant.id)
+    if care_manager is not None:
+        query = query.where(GoldenMember.care_manager == care_manager.strip())
+    members = sorted(session.scalars(query).all(), key=lambda m: m.golden_key)
+    if open_gap is not None:
+        members = [m for m in members if open_gap in m.open_gaps]
+    page = members[offset : offset + limit]
+    keys = _source_keys(session, tenant.id, [m.id for m in page])
+    return SearchOut(
+        items=[_member_out(m, keys[m.id]) for m in page],
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.get("/worklist", response_model=WorklistOut)
+def worklist(
+    tenant: TenantDep,
+    session: SessionDep,
+    care_manager: Annotated[str, Query(min_length=1, max_length=100)],
+) -> WorklistOut:
+    name = care_manager.strip()
+    ranked = ranked_worklist(session, tenant.id, name)
+    keys = _source_keys(session, tenant.id, [entry.member.id for entry in ranked])
+    return WorklistOut(
+        care_manager=name,
+        items=[
+            WorklistEntryOut(
+                rank=entry.rank,
+                member=_member_out(entry.member, keys[entry.member.id]),
+            )
+            for entry in ranked
+        ],
+    )

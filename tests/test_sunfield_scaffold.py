@@ -30,7 +30,7 @@ def test_docs_are_not_served(sunfield_client):
 
 
 def test_unknown_route_returns_404(sunfield_client):
-    assert sunfield_client.get("/v1/members").status_code == 404
+    assert sunfield_client.get("/v1/does-not-exist").status_code == 404
 
 
 def test_settings_defaults(monkeypatch):
