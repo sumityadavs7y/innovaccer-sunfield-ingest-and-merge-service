@@ -45,6 +45,7 @@ def clean_sunfield_tables(migrated_database: None) -> Iterator[None]:
         IdentityLink,
         IngestRun,
         MemberObservation,
+        MergeAudit,
         Outcome,
         SourceFile,
         Tenant,
@@ -52,6 +53,7 @@ def clean_sunfield_tables(migrated_database: None) -> Iterator[None]:
 
     with get_engine().begin() as conn:
         for model in (
+            MergeAudit,
             DeadLetter,
             GapClosure,
             ClaimEvent,

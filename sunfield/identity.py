@@ -8,9 +8,11 @@ Every link stores the rule that created it, so the decision can be audited later
 Golden values come from sunfield.merge, so they depend only on the observations.
 """
 
+import hashlib
+import json
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 
 from sqlalchemy import select
@@ -24,6 +26,7 @@ from sunfield.models import (
     GoldenMember,
     IdentityLink,
     MemberObservation,
+    MergeAudit,
     Tenant,
 )
 from sunfield.validation import validate_member
@@ -51,6 +54,17 @@ def _same_value(stored: Any, merged: Any) -> bool:
     if isinstance(stored, datetime) and stored.tzinfo is None:
         stored = stored.replace(tzinfo=UTC)
     return stored == merged
+
+
+def _fingerprint(value: Any) -> str:
+    """A stable hash of a merged value, so the audit trail never holds the value itself."""
+    if isinstance(value, datetime):
+        if value.tzinfo is None:
+            value = value.replace(tzinfo=UTC)
+        value = value.isoformat()
+    elif isinstance(value, date):
+        value = value.isoformat()
+    return hashlib.sha256(json.dumps(value, sort_keys=True, default=str).encode()).hexdigest()
 
 
 def _candidates(observations: list[MemberObservation]) -> list[Candidate]:
@@ -115,6 +129,15 @@ def resolve_identities(session: Session, tenant: Tenant, tenant_slug: str) -> Id
                     rule=RULE_SOURCE_MEMBER_ID,
                 )
             )
+            session.add(
+                MergeAudit(
+                    tenant_id=tenant.id,
+                    golden_member_id=golden.id,
+                    change="created",
+                    snapshot_date=merged["source_snapshot_date"],
+                    changed_at=datetime.now(UTC),
+                )
+            )
             report.golden_created += 1
             report.links_created += 1
             report.gap_closures_changed += sync_closures(session, tenant.id, golden, closed)
@@ -128,7 +151,20 @@ def resolve_identities(session: Session, tenant: Tenant, tenant_slug: str) -> Id
             if not _same_value(getattr(golden, name), value)
         }
         if changed:
+            now = datetime.now(UTC)
             for name, value in changed.items():
+                session.add(
+                    MergeAudit(
+                        tenant_id=tenant.id,
+                        golden_member_id=golden.id,
+                        change="updated",
+                        field=name,
+                        before_hash=_fingerprint(getattr(golden, name)),
+                        after_hash=_fingerprint(value),
+                        snapshot_date=merged["source_snapshot_date"],
+                        changed_at=now,
+                    )
+                )
                 setattr(golden, name, value)
             golden.updated_at = datetime.now(UTC)
             report.golden_updated += 1

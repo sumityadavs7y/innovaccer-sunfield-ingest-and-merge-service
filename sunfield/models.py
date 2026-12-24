@@ -185,3 +185,21 @@ class DeadLetter(Base):
     content_hash: Mapped[str] = mapped_column(String(64))
     payload: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)
+
+
+class MergeAudit(Base):
+    """One row per change to a golden member. Values are stored as fingerprints, not as
+    text, so the audit trail holds no member data. It shows which field changed, from
+    which snapshot, and when."""
+
+    __tablename__ = "merge_audit"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id"), index=True)
+    golden_member_id: Mapped[int] = mapped_column(ForeignKey("golden_members.id"), index=True)
+    change: Mapped[str] = mapped_column(String(16))
+    field: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    before_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    after_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    snapshot_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)

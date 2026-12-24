@@ -9,7 +9,7 @@ import html
 from datetime import datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 from sqlalchemy import func, select
@@ -24,6 +24,7 @@ from sunfield.models import (
     IdentityLink,
     IngestRun,
     MemberObservation,
+    MergeAudit,
     SourceFile,
     Tenant,
 )
@@ -230,3 +231,74 @@ def admin_status(request: Request, session: SessionDep) -> StatusOut:
 def admin_page(request: Request, session: SessionDep) -> HTMLResponse:
     status_out = build_status(session, request.app.state.sunfield_settings.tenant_id)
     return HTMLResponse(render_html(status_out))
+
+
+class AuditOut(BaseModel):
+    id: int
+    golden_member_id: int
+    change: str
+    field: str | None
+    before_hash: str | None
+    after_hash: str | None
+    snapshot_date: Any
+    changed_at: datetime
+
+
+class DeadLetterOut(BaseModel):
+    id: int
+    reason: str
+    position: int
+    source_file: str
+    created_at: datetime
+
+
+@router.get("/audit", response_model=list[AuditOut])
+def merge_audit(
+    request: Request,
+    session: SessionDep,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+) -> list[AuditOut]:
+    """Recent changes to golden members. Fingerprints only, never the values."""
+    tenant_id = session.scalar(
+        select(Tenant.id).where(Tenant.slug == request.app.state.sunfield_settings.tenant_id)
+    )
+    if tenant_id is None:
+        return []
+    rows = session.scalars(
+        select(MergeAudit)
+        .where(MergeAudit.tenant_id == tenant_id)
+        .order_by(MergeAudit.id.desc())
+        .limit(limit)
+    )
+    return [AuditOut.model_validate(r, from_attributes=True) for r in rows]
+
+
+@router.get("/dead-letters", response_model=list[DeadLetterOut])
+def dead_letter_review(
+    request: Request,
+    session: SessionDep,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+) -> list[DeadLetterOut]:
+    """Recent rejected rows for review: reason, position and source file. No payloads."""
+    tenant_id = session.scalar(
+        select(Tenant.id).where(Tenant.slug == request.app.state.sunfield_settings.tenant_id)
+    )
+    if tenant_id is None:
+        return []
+    rows = session.execute(
+        select(DeadLetter, SourceFile.name)
+        .join(SourceFile, SourceFile.id == DeadLetter.source_file_id)
+        .where(DeadLetter.tenant_id == tenant_id)
+        .order_by(DeadLetter.id.desc())
+        .limit(limit)
+    ).all()
+    return [
+        DeadLetterOut(
+            id=dl.id,
+            reason=dl.reason,
+            position=dl.position,
+            source_file=name,
+            created_at=dl.created_at,
+        )
+        for dl, name in rows
+    ]

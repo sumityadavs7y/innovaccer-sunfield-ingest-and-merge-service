@@ -1,15 +1,20 @@
 import logging
 import time
-from typing import Literal
+from typing import Annotated, Literal
 
-from fastapi import FastAPI, Request, Response, status
+from fastapi import Depends, FastAPI, Request, Response, status
+from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
+from sqlalchemy.orm import Session
 
 from sunfield.admin import router as admin_router
 from sunfield.api import router as member_router
 from sunfield.config import SunfieldSettings, get_sunfield_settings
-from sunfield.db import ping_database
+from sunfield.db import get_session, ping_database
 from sunfield.logging_setup import configure_logging
+from sunfield.metrics import record_request, render
+
+SessionDep = Annotated[Session, Depends(get_session)]
 
 logger = logging.getLogger("sunfield")
 access_log = logging.getLogger("sunfield.access")
@@ -48,6 +53,8 @@ def create_app(settings: SunfieldSettings | None = None) -> FastAPI:
         started = time.perf_counter()
         response = await call_next(request)
         route = request.scope.get("route")
+        route_path = route.path if route is not None else "unmatched"
+        record_request(request.method, route_path, response.status_code)
         access_log.info(
             "request",
             extra={
@@ -58,6 +65,12 @@ def create_app(settings: SunfieldSettings | None = None) -> FastAPI:
             },
         )
         return response
+
+    @app.get("/metrics", response_class=PlainTextResponse)
+    def metrics(request: Request, session: SessionDep) -> PlainTextResponse:
+        """Prometheus text format. Counts only."""
+        slug = request.app.state.sunfield_settings.tenant_id
+        return PlainTextResponse(render(session, slug), media_type="text/plain; version=0.0.4")
 
     @app.get("/health", response_model=HealthResponse)
     def health() -> HealthResponse:
