@@ -309,18 +309,17 @@ tenant and check every endpoint, admin page and metric.
 
 ## Change note: Today's 20
 
-**What changed:** added `GET /v1/worklist/today`, a per-care-manager list of up to 20 members
+**What changed:** added `GET /v1/worklist/today`, a per-care-manager list of up to 20 members,
 ranked by risk tier times weighted gaps plus staleness. Gaps whose measure year ends within 30
 days of the snapshot count 1.5. Today is the data's snapshot date (14 December 2026), shown as
-`as_of`. Existing worklist and golden-record endpoints are unchanged.
+`as_of`. Existing endpoints are unchanged.
 
-**Deferred:** excluding members contacted recently (outcomes are not stored), yearly updates to
-the measure year-ends, and a fresher export.
+**Deferred:** excluding recently contacted members (outcomes are not stored), yearly year-end
+updates, and a fresher export.
 
-**Risks:** both measures are inside 30 days of the snapshot, so the 1.5 weight applies to every
-gap today. The 52-week staleness for never-contacted members is an assumption. The data
-dictionary in `metadata.json` does not state the risk-tier direction. The plan owner confirmed
-that 4 is highest, so the list follows that, but the dictionary should say so.
+**Risks:** both measures fall inside the window, so the 1.5 weight applies to every gap today.
+The 52-week staleness for never-contacted members is an assumption. `metadata.json` does not
+state the risk-tier direction; the plan owner confirmed 4 is highest.
 
 ## Architecture note: 5M records per tenant
 
