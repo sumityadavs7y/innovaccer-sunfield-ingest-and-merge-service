@@ -20,6 +20,7 @@ PostgreSQL 16, run with Docker Compose.
 | POST | `/v1/members/lookup` | One member. JSON body `{"member_id": "SYN-M-..."}`; 404 if unknown |
 | GET | `/v1/members` | Search. Optional `care_manager`, `open_gap` (GSD or CBP), `limit` (1 to 200), `offset` |
 | GET | `/v1/worklist?care_manager=` | Ranked outreach list for one care manager (required) |
+| GET | `/v1/worklist/today?care_manager=` | Today's 20 for one care manager, with `as_of` (the data's snapshot date) |
 | GET | `/admin` | Counts, dead letters by reason and recent ingest runs, as HTML |
 | GET | `/admin/status` | The same data as JSON |
 | GET | `/admin/audit?limit=` | Recent golden member changes: field and fingerprints, never values |
@@ -110,6 +111,11 @@ uvicorn sunfield.api.app:app --reload
 | `FORWARDED_ALLOW_IPS` | `127.0.0.1` | Compose sets `*` so nginx's forwarded headers are trusted |
 | `DB_NAME`, `DB_USER`, `DB_PASSWORD` | `hello` | Used by Compose for the PostgreSQL container |
 | `LOCAL_API_TOKEN` | none | Local dev only, read by `docker-compose.dev.yml` |
+| `MEASURE_YEAR_END` | GSD and CBP on 2026-12-31 | JSON of year-end dates per measure. Update each measure year |
+| `WINDOW_DAYS` | `30` | A gap counts as in-window when its measure ends within this many days of the snapshot |
+| `IN_WINDOW_WEIGHT` | `1.5` | Weight of an in-window gap in Today's 20 |
+| `TODAY_WEIGHTING` | `true` | Set `false` to count every gap as 1 in Today's 20 |
+| `NEVER_CONTACTED_WEEKS` | `52` | Staleness used for members never contacted |
 
 Secrets stay in `.env` (git-ignored) or the server's environment. Nothing secret is committed.
 
@@ -174,6 +180,23 @@ chmod 600 certs/server.key
   members, eligible members, dead letters and whether the latest ingest failed. Request counts
   are kept in one process, so run one worker per container. They reset when the container
   restarts.
+
+## Today's 20
+
+`GET /v1/worklist/today?care_manager=` returns up to 20 members for one care manager, most
+urgent first. Each item has `rank`, `score` and `member`, and the response has `as_of`.
+
+- **Today** is the data's snapshot date, not the server clock. `as_of` shows which snapshot the
+  list is built from. A newer export works after a rerun of ingest, with no manual step.
+- **Score** = risk tier × weighted gaps + staleness weeks. Higher tier ranks higher (4 is the
+  highest, confirmed by the plan owner).
+- **Weighted gaps:** each open gap counts 1. A gap whose measure year ends within `WINDOW_DAYS`
+  of the snapshot counts `IN_WINDOW_WEIGHT`. Days are counted from the snapshot to each
+  measure's own year-end.
+- **Staleness** is weeks since the last contact, counted from the snapshot. A member never
+  contacted counts as `NEVER_CONTACTED_WEEKS`.
+- **Exclusions** are the same as the worklist: only eligible members with an open gap.
+- The existing `/v1/worklist` and golden-record endpoints are unchanged.
 
 ## Merge audit trail and dead letters
 
@@ -283,6 +306,21 @@ tenant and check every endpoint, admin page and metric.
   and on each deploy.
 - No queue or batch loader. The current design loads files directly.
 - No rate limiting, and no backups of the PostgreSQL volume.
+
+## Change note: Today's 20
+
+**What changed:** added `GET /v1/worklist/today`, a per-care-manager list of up to 20 members
+ranked by risk tier times weighted gaps plus staleness. Gaps whose measure year ends within 30
+days of the snapshot count 1.5. Today is the data's snapshot date (14 December 2026), shown as
+`as_of`. Existing worklist and golden-record endpoints are unchanged.
+
+**Deferred:** excluding members contacted recently (outcomes are not stored), yearly updates to
+the measure year-ends, and a fresher export.
+
+**Risks:** both measures are inside 30 days of the snapshot, so the 1.5 weight applies to every
+gap today. The 52-week staleness for never-contacted members is an assumption. The data
+dictionary in `metadata.json` does not state the risk-tier direction. The plan owner confirmed
+that 4 is highest, so the list follows that, but the dictionary should say so.
 
 ## Architecture note: 5M records per tenant
 
