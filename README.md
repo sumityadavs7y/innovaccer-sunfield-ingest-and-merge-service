@@ -317,7 +317,7 @@ days of the snapshot count 1.5. Today is the data's snapshot date (14 December 2
 **Deferred:** excluding recently contacted members (outcomes are not stored), yearly year-end
 updates, and a fresher export.
 
-**Risks:** both measures fall inside the window, so the 1.5 weight applies to every gap today.
+**Risks:** both measures fall inside the window, so the 1.5 weight applies to every gap today. Andre confirmed this is expected and should not reshuffle the list much this year.
 The 52-week staleness for never-contacted members is an assumption. `metadata.json` does not
 state the risk-tier direction; the plan owner confirmed 4 is highest.
 
