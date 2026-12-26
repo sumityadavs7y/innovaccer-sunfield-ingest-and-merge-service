@@ -194,7 +194,9 @@ urgent first. Each item has `rank`, `score` and `member`, and the response has `
   of the snapshot counts `IN_WINDOW_WEIGHT`. Days are counted from the snapshot to each
   measure's own year-end.
 - **Staleness** is weeks since the last contact, counted from the snapshot. A member never
-  contacted counts as `NEVER_CONTACTED_WEEKS`.
+  contacted counts as `NEVER_CONTACTED_WEEKS` in the score. Their place on the list comes from
+  the order above, not from this value.
+- **Order:** never-contacted members first, as on the existing ranked list. Then by score, then golden key.
 - **Exclusions** are the same as the worklist: only eligible members with an open gap.
 - The existing `/v1/worklist` and golden-record endpoints are unchanged.
 
@@ -309,18 +311,18 @@ tenant and check every endpoint, admin page and metric.
 
 ## Change note: Today's 20
 
-**What changed:** added `GET /v1/worklist/today`, up to 20 members per care manager, ranked by
-risk tier times weighted gaps plus staleness. Gaps whose measure year ends within 30 days of the
-snapshot count 1.5. Today is the snapshot date (14 December 2026), shown as `as_of`. Existing
-endpoints are unchanged.
+**What changed:** added `GET /v1/worklist/today`: up to 20 members per manager. Never-
+contacted members come first, as on the existing list, then by risk tier times weighted gaps
+plus staleness. Gaps whose measure ends within 30 days of snapshot count 1.5. Today is
+the snapshot date (14 December 2026), shown as `as_of`. Other endpoints are unchanged.
 
-**Deferred:** excluding recently contacted members (outcomes are not stored), yearly year-end
+**Deferred:** excluding recent contacts (outcomes not stored), yearly year-end
 updates, and a fresher export.
 
 **Risks:** both measures fall inside the window, so 1.5 applies to every gap today. Andre
-confirmed this should not reshuffle the list much. Never-contacted members count as 52 weeks
-stale, an assumption set in config; the existing list ranks them first instead. `metadata.json`
-does not state the risk-tier direction; Andre confirmed 4 is highest.
+said it should not reshuffle the list much. The 52-week value affects only the displayed
+score; it is an assumption set in config. `metadata.json` does not state the
+risk-tier direction; Andre confirmed 4 is highest.
 
 ## Architecture note: 5M records per tenant
 

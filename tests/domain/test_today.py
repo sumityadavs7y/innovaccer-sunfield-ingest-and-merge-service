@@ -103,8 +103,12 @@ def test_todays_twenty_is_capped_ranked_and_eligible_only(migrated_database, ses
 
     assert len(entries) <= 20
     assert [e.rank for e in entries] == list(range(1, len(entries) + 1))
-    scores = [e.score for e in entries]
-    assert scores == sorted(scores, reverse=True)
+    never = [e.score for e in entries if e.member.last_contact_at is None]
+    contacted = [e.score for e in entries if e.member.last_contact_at is not None]
+    assert never == sorted(never, reverse=True) and contacted == sorted(contacted, reverse=True)
+    assert [e.member.last_contact_at is None for e in entries] == sorted(
+        [e.member.last_contact_at is None for e in entries], reverse=True
+    )
     eligible = set(
         session.scalars(
             select(GoldenMember.golden_key).where(

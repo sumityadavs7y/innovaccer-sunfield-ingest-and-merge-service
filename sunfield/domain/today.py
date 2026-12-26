@@ -9,9 +9,9 @@ score = risk_tier * weighted_gaps + staleness_weeks, highest first.
 - staleness_weeks: weeks since the last contact. A member never contacted counts as
   never_contacted_weeks.
 
-The score is a multiplier, not a jump to the top: a higher risk tier or more in-window gaps
-raise a member's score, but staleness still counts. Exclusions are the same as the worklist:
-only eligible members with at least one open gap. Ties break on golden key.
+Never-contacted members come first, as they do on the existing ranked list. Within each group
+members are ordered by score, then golden key. Exclusions are the same as the worklist: only
+eligible members with at least one open gap.
 """
 
 from dataclasses import dataclass
@@ -85,6 +85,7 @@ def todays_twenty(
     ).all()
     scored = [
         (
+            0 if m.last_contact_at is None else 1,  # never contacted first, as on the worklist
             todays_score(m.risk_tier, list(m.open_gaps), m.last_contact_at, today, rules),
             m.golden_key,
             m,
@@ -92,8 +93,8 @@ def todays_twenty(
         for m in members
         if m.open_gaps
     ]
-    scored.sort(key=lambda row: (-row[0], row[1]))
+    scored.sort(key=lambda row: (row[0], -row[1], row[2]))
     return [
         TodayEntry(rank=index, score=score, golden_key=key, member=m)
-        for index, (score, key, m) in enumerate(scored[:limit], start=1)
+        for index, (_, score, key, m) in enumerate(scored[:limit], start=1)
     ]

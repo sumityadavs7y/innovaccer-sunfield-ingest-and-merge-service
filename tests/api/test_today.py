@@ -40,8 +40,10 @@ def test_todays_list_is_capped_ranked_and_scored(client):
     assert body["care_manager"] == "Chandra P."
     assert len(items) <= 20
     assert [i["rank"] for i in items] == list(range(1, len(items) + 1))
-    scores = [i["score"] for i in items]
-    assert scores == sorted(scores, reverse=True)
+    never = [i["score"] for i in items if i["member"]["last_contact_at"] is None]
+    contacted = [i["score"] for i in items if i["member"]["last_contact_at"] is not None]
+    assert never == sorted(never, reverse=True) and contacted == sorted(contacted, reverse=True)
+    assert all(i["member"]["last_contact_at"] is None for i in items[: len(never)])
     assert all(i["member"]["outreach_eligible"] for i in items)
 
 
