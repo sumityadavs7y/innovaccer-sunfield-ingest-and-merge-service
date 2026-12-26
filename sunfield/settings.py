@@ -4,6 +4,7 @@ DatabaseSettings: the SQLAlchemy URL and log level. Used by the engine and by Al
 SunfieldSettings: the tenant, the data folder and the API tokens. Used by the app and ingest.
 """
 
+from datetime import date
 from functools import lru_cache
 from pathlib import Path
 
@@ -40,6 +41,30 @@ class SunfieldSettings(BaseSettings):
             'JSON list of bearer tokens allowed to call the API, e.g. ["<random-token>"]. '
             "Empty means no one can call it. Every valid token reads the default tenant."
         ),
+    )
+    measure_year_end: dict[str, date] = Field(
+        default_factory=lambda: {"GSD": date(2026, 12, 31), "CBP": date(2026, 12, 31)},
+        description=(
+            'Year-end date per measure, as JSON, e.g. {"GSD": "2026-12-31"}. '
+            "Update each measure year. Measures not listed count as outside the window."
+        ),
+    )
+    window_days: int = Field(
+        default=30,
+        ge=1,
+        description="A gap counts as in-window when its measure ends within this many days.",
+    )
+    today_weighting: bool = Field(
+        default=True,
+        description=(
+            "Turn the in-window weighting on or off in Today's 20. Off counts every gap as 1."
+        ),
+    )
+    in_window_weight: float = Field(
+        default=1.5, ge=1.0, description="Weight of an in-window gap in Today's 20."
+    )
+    never_contacted_weeks: float = Field(
+        default=52.0, ge=0, description="Staleness, in weeks, for a member never contacted."
     )
 
 

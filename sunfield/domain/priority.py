@@ -1,8 +1,9 @@
 """Rank the outreach worklist for each care manager.
 
 Only eligible members with at least one open gap are on the worklist. They are ranked by:
-1. Higher risk tier first. ASSUMPTION: 4 is the highest risk and 1 the lowest. The export
-   does not say which end is high, so confirm this with the plan owner.
+1. Higher risk tier first. 4 is the highest risk, confirmed by Andre Nakamura. The export's
+   field dictionary (metadata.json) does not state the direction, so that gap is flagged in
+   the change note.
 2. More open gaps first.
 3. Never contacted first, then the oldest last contact first.
 4. Golden key, ascending, so the order is always the same.

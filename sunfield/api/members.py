@@ -10,12 +10,13 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import String, cast, select
+from sqlalchemy import String, cast, func, select
 from sqlalchemy.orm import Session
 
 from sunfield.db.engine import get_session
 from sunfield.db.models import GoldenMember, IdentityLink, Tenant
 from sunfield.domain.priority import worklist as ranked_worklist
+from sunfield.domain.today import TodayRules, todays_twenty
 from sunfield.domain.validation import MEMBER_ID_PATTERN
 
 router = APIRouter(prefix="/v1")
@@ -65,6 +66,20 @@ class WorklistEntryOut(BaseModel):
 class WorklistOut(BaseModel):
     care_manager: str
     items: list[WorklistEntryOut]
+
+
+class TodayEntryOut(BaseModel):
+    rank: int
+    score: float
+    member: MemberOut
+
+
+class TodayOut(BaseModel):
+    care_manager: str
+    as_of: date | None = Field(
+        description="Snapshot date the list is built from. Not the server clock."
+    )
+    items: list[TodayEntryOut]
 
 
 def _bearer(authorization: str | None) -> str | None:
@@ -197,5 +212,45 @@ def worklist(
                 member=_member_out(entry.member, keys[entry.member.id]),
             )
             for entry in ranked
+        ],
+    )
+
+
+@router.get("/worklist/today", response_model=TodayOut)
+def todays_list(
+    request: Request,
+    tenant: TenantDep,
+    session: SessionDep,
+    care_manager: Annotated[str, Query(min_length=1, max_length=100)],
+) -> TodayOut:
+    """Today's 20 for one care manager: the members to call today, most urgent first."""
+    settings = request.app.state.sunfield_settings
+    rules = TodayRules(
+        measure_year_end=settings.measure_year_end,
+        window_days=settings.window_days,
+        in_window_weight=settings.in_window_weight if settings.today_weighting else 1.0,
+        never_contacted_weeks=settings.never_contacted_weeks,
+    )
+    # "Today" is the data's snapshot date, so the list is reproducible and says what it is based on.
+    today = session.scalar(
+        select(func.max(GoldenMember.source_snapshot_date)).where(
+            GoldenMember.tenant_id == tenant.id
+        )
+    )
+    name = care_manager.strip()
+    if today is None:
+        return TodayOut(care_manager=name, as_of=None, items=[])
+    entries = todays_twenty(session, tenant.id, name, today, rules)
+    keys = _source_keys(session, tenant.id, [e.member.id for e in entries])
+    return TodayOut(
+        care_manager=name,
+        as_of=today,
+        items=[
+            TodayEntryOut(
+                rank=e.rank,
+                score=e.score,
+                member=_member_out(e.member, keys[e.member.id]),
+            )
+            for e in entries
         ],
     )
