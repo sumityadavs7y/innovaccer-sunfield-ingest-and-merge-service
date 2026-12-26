@@ -313,15 +313,15 @@ tenant and check every endpoint, admin page and metric.
 
 **What changed:** added `GET /v1/worklist/today`: up to 20 members per manager. Never-
 contacted members come first, as on the existing list, then by risk tier times weighted gaps
-plus staleness. Gaps whose measure ends within 30 days of snapshot count 1.5. Today is
+plus staleness. Gaps whose measure ends within 30 days of snapshot count 1.5. Weighting can be turned off with `TODAY_WEIGHTING=false`. Today is
 the snapshot date (14 December 2026), shown as `as_of`. Other endpoints are unchanged.
 
 **Deferred:** excluding recent contacts (outcomes not stored), yearly year-end
 updates, and a fresher export.
 
 **Risks:** both measures fall inside the window, so 1.5 applies to every gap today. Andre
-said it should not reshuffle the list much. The 52-week value affects only the displayed
-score; it is an assumption set in config. `metadata.json` does not state the
+expects little reshuffling. The 52-week value only affects the displayed
+score (an assumption, set in config). `metadata.json` does not state the
 risk-tier direction; Andre confirmed 4 is highest.
 
 ## Architecture note: 5M records per tenant
